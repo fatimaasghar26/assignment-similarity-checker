@@ -6,6 +6,7 @@ venv/
 
 # Local tool settings
 .claude/
+.vercel/
 
 # Uploaded submissions (never commit student work)
 data/uploads/*

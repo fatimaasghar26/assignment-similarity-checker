@@ -1,0 +1,11 @@
+# Files the Vercel CLI should not upload when deploying from this folder.
+.venv
+venv
+__pycache__
+.pytest_cache
+.claude
+tests
+benchmarks
+results
+data
+requirements-dev.txt

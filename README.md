@@ -116,14 +116,19 @@ from another local dev server (e.g. VS Code Live Server) can call the API.
 
 ## Deploying on Vercel
 
-The repository is ready to import into Vercel with no extra settings:
+Live: **https://assignment-similarity-checker-xi.vercel.app**
 
-1. On vercel.com, choose **Add New → Project**, import the GitHub repository
-   `assignment-similarity-checker` (allow Vercel to read it), and keep the
-   detected settings. Vercel finds the Flask `app` in `app.py`, installs
-   `requirements.txt`, serves `public/` from its CDN and uses Python 3.12
-   (`.python-version`).
-2. Press **Deploy**, then share the `*.vercel.app` link.
+Vercel finds the Flask `app` in `app.py`, installs `requirements.txt`, serves
+`public/` from its CDN and uses Python 3.12 (`.python-version`). To deploy a
+new version from this folder (after `vercel login`):
+
+```powershell
+vercel deploy --prod
+```
+
+`.vercelignore` keeps `.venv`, tests, benchmarks, results and data out of the
+upload. Alternatively, import the GitHub repository in the Vercel dashboard
+(**Add New → Project**) to redeploy automatically on every push.
 
 How the app behaves differently there:
 
