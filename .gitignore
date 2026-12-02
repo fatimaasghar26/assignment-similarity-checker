@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Local tool settings
+.claude/
+
+# Uploaded submissions (never commit student work)
+data/uploads/*
+!data/uploads/.gitkeep
+
+# results/ is committed on purpose: the benchmark CSVs and graphs back the report.

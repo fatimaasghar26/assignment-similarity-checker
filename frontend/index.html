@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Similarity Checker</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M9 11h9M9 16h14M9 21h11' stroke='white' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#/upload" aria-label="Similarity Checker home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8"/><path d="M9 11h9M9 16h14M9 21h11"/></svg>
+        </span>
+        <span class="brand-text">Similarity Checker</span>
+      </a>
+      <nav class="steps" aria-label="Progress">
+        <a class="step" data-step="upload" href="#/upload"><span>1</span> Upload</a>
+        <a class="step" data-step="results" href="#/results"><span>2</span> Results</a>
+        <span class="step" data-step="compare"><span>3</span> Compare</span>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ================= 1. Upload ================= -->
+    <section id="view-upload" class="view" aria-labelledby="upload-title">
+      <div class="page-head">
+        <h1 id="upload-title">Check a batch of assignments</h1>
+        <p class="lead">Upload student submissions. Every pair is compared and ranked from most to least similar.</p>
+      </div>
+
+      <form id="upload-form" class="upload-layout" novalidate>
+        <div class="card upload-card">
+          <label id="dropzone" class="dropzone" for="file-input">
+            <input id="file-input" class="visually-hidden" type="file" name="files" multiple
+                   accept=".txt,.docx,.pdf,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+            <span class="dropzone-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+            </span>
+            <span class="dropzone-title"><span class="only-pointer">Drag and drop files here, or </span><span class="link-like">browse</span></span>
+            <span class="dropzone-hint" id="dropzone-hint">TXT, DOCX or PDF · at least 2 files · up to 50 MB in total</span>
+          </label>
+
+          <div id="rejected" class="notice warn" role="status" hidden></div>
+
+          <div class="file-toolbar" id="file-toolbar" hidden>
+            <span id="file-summary"></span>
+            <button type="button" class="btn ghost small" id="clear-files">Clear all</button>
+          </div>
+          <ul id="file-list" class="file-list" aria-label="Selected files"></ul>
+        </div>
+
+        <aside class="card settings-card" aria-labelledby="settings-title">
+          <div class="card-head">
+            <h2 id="settings-title">Settings</h2>
+            <button type="button" class="btn ghost small" id="reset-settings">Reset</button>
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label for="ngram_size">N-gram size</label>
+              <output for="ngram_size" id="ngram_size-out">3 words</output>
+            </div>
+            <input type="range" id="ngram_size" name="ngram_size" min="1" max="6" step="1" value="3">
+            <p class="help">Phrase length used by the fast Jaccard filter.</p>
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label for="filter_threshold">Filter threshold</label>
+              <output for="filter_threshold" id="filter_threshold-out">5%</output>
+            </div>
+            <input type="range" id="filter_threshold" name="filter_threshold" min="0" max="0.5" step="0.01" value="0.05">
+            <p class="help">Pairs sharing less than this skip the detailed LCS and Rabin-Karp checks.</p>
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label for="suspicious_threshold">Flag as suspicious at</label>
+              <output for="suspicious_threshold" id="suspicious_threshold-out">50%</output>
+            </div>
+            <input type="range" id="suspicious_threshold" name="suspicious_threshold" min="0.1" max="0.95" step="0.05" value="0.5">
+          </div>
+
+          <fieldset class="field weights">
+            <legend>Score weights</legend>
+            <div class="weight-bar" aria-hidden="true">
+              <span class="seg seg-lcs"></span><span class="seg seg-rk"></span><span class="seg seg-j"></span>
+            </div>
+            <div class="weight">
+              <div class="field-row">
+                <label for="w_lcs"><i class="dot dot-lcs"></i>LCS (word order)</label>
+                <output for="w_lcs" id="w_lcs-out">40%</output>
+              </div>
+              <input type="range" id="w_lcs" name="w_lcs" min="0" max="100" step="5" value="40">
+            </div>
+            <div class="weight">
+              <div class="field-row">
+                <label for="w_rabin_karp"><i class="dot dot-rk"></i>Rabin-Karp (shared phrases)</label>
+                <output for="w_rabin_karp" id="w_rabin_karp-out">35%</output>
+              </div>
+              <input type="range" id="w_rabin_karp" name="w_rabin_karp" min="0" max="100" step="5" value="35">
+            </div>
+            <div class="weight">
+              <div class="field-row">
+                <label for="w_jaccard"><i class="dot dot-j"></i>Jaccard (n-gram overlap)</label>
+                <output for="w_jaccard" id="w_jaccard-out">25%</output>
+              </div>
+              <input type="range" id="w_jaccard" name="w_jaccard" min="0" max="100" step="5" value="25">
+            </div>
+            <p class="help">Weights are rescaled to add up to 100%.</p>
+          </fieldset>
+
+          <details class="advanced">
+            <summary>Advanced</summary>
+            <div class="field">
+              <div class="field-row">
+                <label for="phrase_length">Phrase length (Rabin-Karp)</label>
+                <output for="phrase_length" id="phrase_length-out">5 words</output>
+              </div>
+              <input type="range" id="phrase_length" name="phrase_length" min="2" max="10" step="1" value="5">
+            </div>
+            <div class="field two-col">
+              <label for="top_k">Show top
+                <input type="number" id="top_k" name="top_k" min="1" placeholder="All" inputmode="numeric">
+              </label>
+              <label for="ranking_method">Ranking
+                <select id="ranking_method" name="ranking_method">
+                  <option value="merge">Merge Sort</option>
+                  <option value="heap">Max-heap</option>
+                </select>
+              </label>
+            </div>
+            <label class="check">
+              <input type="checkbox" id="remove_stopwords" name="remove_stopwords" checked>
+              Ignore common words (the, and, of…)
+            </label>
+          </details>
+        </aside>
+
+        <div id="upload-error" class="notice error upload-error" role="alert" hidden></div>
+
+        <div class="action-bar">
+          <p id="upload-hint" class="action-hint" aria-live="polite">Add at least 2 files to start.</p>
+          <button type="submit" id="analyze-button" class="btn primary large" disabled>
+            <span class="spinner" aria-hidden="true"></span>
+            <span class="btn-label">Analyze</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ================= 2. Results ================= -->
+    <section id="view-results" class="view" aria-labelledby="results-title" hidden>
+      <div class="page-head with-actions">
+        <div>
+          <h1 id="results-title">Results</h1>
+          <p class="lead" id="results-lead"></p>
+        </div>
+        <a class="btn secondary" href="#/upload">New analysis</a>
+      </div>
+
+      <div class="stats" id="stats"></div>
+
+      <div class="card table-card">
+        <div class="table-controls">
+          <div class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="search" id="search" placeholder="Search by file name" aria-label="Search by file name">
+          </div>
+          <label class="check">
+            <input type="checkbox" id="show-filtered" checked>
+            Show pairs skipped by the filter
+          </label>
+          <div class="legend" id="legend"></div>
+        </div>
+
+        <table class="results-table">
+          <thead>
+            <tr>
+              <th scope="col" class="col-rank">#</th>
+              <th scope="col">Submissions</th>
+              <th scope="col" class="col-final">Final score</th>
+              <th scope="col" class="col-sub" title="Longest Common Subsequence">LCS</th>
+              <th scope="col" class="col-sub">Rabin-Karp</th>
+              <th scope="col" class="col-sub">Jaccard</th>
+              <th scope="col" class="col-action"><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="results-body"></tbody>
+        </table>
+        <p id="results-empty" class="empty" hidden>No pairs match your search.</p>
+        <div class="table-footer">
+          <span id="results-count"></span>
+          <button type="button" class="btn secondary small" id="show-more" hidden>Show more</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 3. Comparison ================= -->
+    <section id="view-compare" class="view" aria-labelledby="compare-title" hidden>
+      <div class="page-head with-actions">
+        <div>
+          <a class="back" href="#/results">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+            Back to results
+          </a>
+          <h1 id="compare-title">Comparison</h1>
+        </div>
+        <div class="score-pills" id="compare-scores"></div>
+      </div>
+
+      <div id="compare-error" class="notice error" role="alert" hidden></div>
+      <div id="compare-loading" class="loading-block" hidden><span class="spinner"></span> Loading comparison…</div>
+
+      <div id="compare-content" hidden>
+        <div class="card passages-card">
+          <div class="passages-head">
+            <h2>Matching passages</h2>
+            <span class="muted" id="passages-summary"></span>
+          </div>
+          <div class="passages" id="passages"></div>
+        </div>
+
+        <div class="compare">
+          <article class="card doc-pane">
+            <header class="doc-head">
+              <span class="doc-tag">A</span>
+              <div>
+                <h2 id="doc-a-name"></h2>
+                <p class="muted" id="doc-a-meta"></p>
+              </div>
+            </header>
+            <div id="doc-a-text" class="doc-text" tabindex="0" aria-label="Document A text"></div>
+          </article>
+          <article class="card doc-pane">
+            <header class="doc-head">
+              <span class="doc-tag">B</span>
+              <div>
+                <h2 id="doc-b-name"></h2>
+                <p class="muted" id="doc-b-meta"></p>
+              </div>
+            </header>
+            <div id="doc-b-text" class="doc-text" tabindex="0" aria-label="Document B text"></div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

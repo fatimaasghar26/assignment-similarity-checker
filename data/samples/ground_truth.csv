@@ -1,0 +1,5 @@
+doc_a,doc_b,copy_fraction,insert_rate,delete_rate,synonym_rate
+student_002.txt,student_013.txt,0.92,0.04,0.04,0.22
+student_005.txt,student_014.txt,0.58,0.10,0.09,0.31
+student_007.txt,student_008.txt,0.87,0.01,0.04,0.28
+student_015.txt,student_020.txt,0.65,0.11,0.12,0.40

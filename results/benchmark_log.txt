@@ -1,0 +1,86 @@
+﻿Preparing batches and planning measurements...
+  d=10       45 pairs,  2 planted, avg 381 words; sampled: none
+  d=25      300 pairs,  5 planted, avg 392 words; sampled: naive, lcs, pipeline_no_filter
+  d=50    1,225 pairs, 10 planted, avg 396 words; sampled: naive, lcs, pipeline_no_filter
+  d=100   4,950 pairs, 20 planted, avg 379 words; sampled: naive, rabin_karp, lcs, pipeline_no_filter
+  d=150  11,175 pairs, 30 planted, avg 384 words; sampled: naive, rabin_karp, lcs, pipeline_no_filter
+  d=200  19,900 pairs, 40 planted, avg 368 words; sampled: naive, rabin_karp, lcs, pipeline_no_filter
+Timing 42 measurements x 3 rounds...
+  documents: round 1/3 done in 121 s
+  documents: round 2/3 done in 112 s
+  documents: round 3/3 done in 139 s
+
+[d=10] 45 pairs
+  preprocessing             0.023 s
+  naive                     1.677 s
+  rabin_karp                0.056 s
+  ngram                     0.008 s
+  lcs                       0.875 s
+  pipeline_no_filter        0.912 s
+  pipeline_filter           0.051 s
+  accuracy: precision 1.00  recall 0.50  F1 0.67  precision@k 1.00  filter recall 1.00
+
+[d=25] 300 pairs
+  preprocessing             0.060 s
+  naive                    11.802 s (est. from 150 pairs)
+  rabin_karp                0.583 s
+  ngram                     0.028 s
+  lcs                       8.157 s (est. from 213 pairs)
+  pipeline_no_filter        7.195 s (est. from 220 pairs)
+  pipeline_filter           0.143 s
+  accuracy: precision 1.00  recall 0.60  F1 0.75  precision@k 1.00  filter recall 1.00
+
+[d=50] 1,225 pairs
+  preprocessing             0.117 s
+  naive                    53.126 s (est. from 150 pairs)
+  rabin_karp                1.635 s
+  ngram                     0.060 s
+  lcs                      27.040 s (est. from 168 pairs)
+  pipeline_no_filter       29.039 s (est. from 150 pairs)
+  pipeline_filter           0.333 s
+  accuracy: precision 1.00  recall 0.30  F1 0.46  precision@k 1.00  filter recall 1.00
+
+[d=100] 4,950 pairs
+  preprocessing             0.224 s
+  naive                   181.844 s (est. from 150 pairs)
+  rabin_karp                6.344 s (est. from 3446 pairs)
+  ngram                     0.154 s
+  lcs                      89.265 s (est. from 266 pairs)
+  pipeline_no_filter       96.472 s (est. from 246 pairs)
+  pipeline_filter           0.698 s
+  accuracy: precision 1.00  recall 0.50  F1 0.67  precision@k 1.00  filter recall 1.00
+
+[d=150] 11,175 pairs
+  preprocessing             0.312 s
+  naive                   426.435 s (est. from 150 pairs)
+  rabin_karp               14.972 s (est. from 3938 pairs)
+  ngram                     0.328 s
+  lcs                     221.219 s (est. from 246 pairs)
+  pipeline_no_filter      231.342 s (est. from 228 pairs)
+  pipeline_filter           1.036 s
+  accuracy: precision 1.00  recall 0.43  F1 0.60  precision@k 1.00  filter recall 1.00
+
+[d=200] 19,900 pairs
+  preprocessing             0.432 s
+  naive                   645.259 s (est. from 164 pairs)
+  rabin_karp               24.742 s (est. from 3657 pairs)
+  ngram                     0.495 s
+  lcs                     370.266 s (est. from 290 pairs)
+  pipeline_no_filter      376.985 s (est. from 290 pairs)
+  pipeline_filter           1.484 s
+  accuracy: precision 1.00  recall 0.47  F1 0.64  precision@k 1.00  filter recall 1.00
+
+[single pair, growing length]
+  length: round 1/3 done in 28 s
+  length: round 2/3 done in 29 s
+  length: round 3/3 done in 28 s
+  L=  100  naive      1.98 ms  rabin_karp      0.34 ms  ngram      0.27 ms  lcs      1.09 ms
+  L=  250  naive     13.67 ms  rabin_karp      0.87 ms  ngram      0.66 ms  lcs      6.27 ms
+  L=  500  naive     75.95 ms  rabin_karp      2.09 ms  ngram      2.48 ms  lcs     33.85 ms
+  L= 1000  naive    255.21 ms  rabin_karp      4.12 ms  ngram      3.01 ms  lcs    171.88 ms
+  L= 2000  naive   1145.83 ms  rabin_karp      6.68 ms  ngram      6.10 ms  lcs    619.79 ms
+  L= 3000  naive   2583.33 ms  rabin_karp     15.87 ms  ngram      9.21 ms  lcs   1505.21 ms
+  L= 5000  naive   6671.88 ms  rabin_karp     19.83 ms  ngram     16.57 ms  lcs   4203.12 ms
+  log-log slopes: naive 1.97, rabin_karp 1.02, ngram 0.85, lcs 2.07
+
+Done in 485 s. CSV files, graphs and summary.txt are in C:\Users\fatim\sca-review\assignment-similarity-checker\results
