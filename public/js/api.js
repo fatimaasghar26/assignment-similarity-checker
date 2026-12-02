@@ -18,6 +18,8 @@ const API_BASE = (() => {
   return location.protocol === "file:" ? "http://localhost:5000" : "";
 })();
 
+const UNREACHABLE = "Cannot reach the server. Check your connection (or that `python run.py` is running) and try again.";
+
 /** Error carrying the server's message and optional per-file details. */
 class ApiError extends Error {
   /**
@@ -55,7 +57,7 @@ async function getJson(path) {
   try {
     response = await fetch(API_BASE + path, { headers: { Accept: "application/json" } });
   } catch {
-    throw new ApiError("Cannot reach the server. Is `python run.py` running?", 0);
+    throw new ApiError(UNREACHABLE, 0);
   }
   return parseResponse(response.status, await response.text());
 }
@@ -98,7 +100,7 @@ function analyzeSubmissions(files, settings, onUploadProgress) {
       catch (err) { reject(err); }
     });
     xhr.addEventListener("error", () =>
-      reject(new ApiError("Cannot reach the server. Is `python run.py` running?", 0)));
+      reject(new ApiError(UNREACHABLE, 0)));
     xhr.send(form);
   });
 }
@@ -121,4 +123,31 @@ function fetchRun(runId) {
 function fetchPairDetail(runId, aId, bId) {
   const query = new URLSearchParams({ run: runId, a: String(aId), b: String(bId) });
   return getJson(`/api/pair?${query}`);
+}
+
+/**
+ * Pair detail computed from the two files themselves (no stored run needed).
+ * Used when the server no longer has the run, e.g. on Vercel, where the next
+ * request can reach a different server instance.
+ * @param {File} fileA
+ * @param {File} fileB
+ * @param {Object<string, string>} settings - The settings used for the analysis.
+ * @returns {Promise<Object>} same shape as fetchPairDetail
+ */
+async function postPairDetail(fileA, fileB, settings) {
+  const form = new FormData();
+  form.append("files", fileA, fileA.name);
+  form.append("files", fileB, fileB.name);
+  for (const [name, value] of Object.entries(settings)) {
+    if (value !== "" && value !== null && value !== undefined) form.append(name, value);
+  }
+  let response;
+  try {
+    response = await fetch(API_BASE + "/api/pair", {
+      method: "POST", body: form, headers: { Accept: "application/json" },
+    });
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  return parseResponse(response.status, await response.text());
 }

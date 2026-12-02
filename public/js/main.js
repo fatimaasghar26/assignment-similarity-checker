@@ -5,6 +5,7 @@ const $ = (id) => document.getElementById(id);
 
 const PAGE_SIZE = 100;            // results rows rendered at a time
 const RUN_KEY = "similarity-checker:run";
+const RESULTS_KEY = "similarity-checker:results";
 
 const state = {
   files: [],                       // File objects chosen for upload
@@ -12,20 +13,33 @@ const state = {
             allowed_extensions: ["docx", "pdf", "txt"] },
   defaults: null,                  // settings from /api/defaults
   analysis: null,                  // response of /api/analyze or /api/runs/<id>
+  // Snapshot of what the current analysis was run on: document id i = analyzedFiles[i].
+  // Needed to re-send a pair when the server no longer has the run (Vercel).
+  analyzedFiles: [],
+  analyzedSettings: null,
   visibleRows: PAGE_SIZE,
   compareToken: 0,                 // ignores responses of outdated pair requests
 };
 
 // ---- small storage wrapper (may be blocked in private mode) -----------------
+// The whole results JSON is kept for this tab, so a reload of the results page
+// works even when the server has forgotten the run (a restart, or a different
+// Vercel instance). Very large results may not fit (about 5 MB); then only the
+// run id is kept and the server is asked for the run.
 
-function saveRunId(runId) {
-  try { sessionStorage.setItem(RUN_KEY, runId); } catch { /* ignore */ }
+function saveRun(data) {
+  try { sessionStorage.setItem(RUN_KEY, data.run_id); } catch { /* ignore */ }
+  try { sessionStorage.setItem(RESULTS_KEY, JSON.stringify(data)); }
+  catch { try { sessionStorage.removeItem(RESULTS_KEY); } catch { /* ignore */ } }
 }
 function loadRunId() {
   try { return sessionStorage.getItem(RUN_KEY); } catch { return null; }
 }
-function clearRunId() {
-  try { sessionStorage.removeItem(RUN_KEY); } catch { /* ignore */ }
+function loadSavedResults() {
+  try { return JSON.parse(sessionStorage.getItem(RESULTS_KEY) || "null"); } catch { return null; }
+}
+function clearRun() {
+  try { sessionStorage.removeItem(RUN_KEY); sessionStorage.removeItem(RESULTS_KEY); } catch { /* ignore */ }
 }
 
 // =============================================================================
@@ -188,9 +202,13 @@ async function handleSubmit(event) {
     .forEach((c) => { c.disabled = true; });
 
   try {
-    const data = await analyzeSubmissions(state.files, readSettings(), (percent) => {
+    const files = [...state.files];
+    const settings = readSettings();
+    const data = await analyzeSubmissions(files, settings, (percent) => {
       setButtonLoading(button, true, percent < 100 ? `Uploading ${percent}%` : "Analyzing…");
     });
+    state.analyzedFiles = files;
+    state.analyzedSettings = settings;
     setAnalysis(data);
     location.hash = "#/results";
   } catch (err) {
@@ -207,7 +225,7 @@ async function handleSubmit(event) {
 function setAnalysis(data) {
   state.analysis = data;
   state.visibleRows = PAGE_SIZE;
-  saveRunId(data.run_id);
+  saveRun(data);
   $("search").value = "";
   renderResults();
 }
@@ -277,7 +295,7 @@ async function showComparison(aId, bId) {
   $("compare-loading").hidden = false;
 
   try {
-    const detail = await fetchPairDetail(data.run_id, aId, bId);
+    const detail = await loadPairDetail(data, aId, bId);
     if (token !== state.compareToken) return;           // user moved on
     renderScoreChips($("compare-scores"), detail.scores, data.settings.suspicious_threshold);
     $("doc-a-name").textContent = detail.doc_a.name;
@@ -298,6 +316,26 @@ async function showComparison(aId, bId) {
     renderNotice($("compare-error"), err.message);
   } finally {
     if (token === state.compareToken) $("compare-loading").hidden = true;
+  }
+}
+
+/**
+ * Get one pair's detail: from the stored run if the server still has it,
+ * otherwise by sending the two files again (stateless).
+ */
+async function loadPairDetail(data, aId, bId) {
+  const fileA = state.analyzedFiles[aId];
+  const fileB = state.analyzedFiles[bId];
+  try {
+    return await fetchPairDetail(data.run_id, aId, bId);
+  } catch (err) {
+    if (err.status !== 404) throw err;
+    if (fileA && fileB) return postPairDetail(fileA, fileB, state.analyzedSettings || {});
+    if (!state.analyzedFiles.length) {
+      throw new Error("The server no longer has these results, and the files are not in this " +
+                      "browser tab any more (the page was reloaded). Run the analysis again to compare pairs.");
+    }
+    throw err;                                          // a document id that is not in this run
   }
 }
 
@@ -369,13 +407,18 @@ function showView(name) {
 /** Make sure results are loaded, restoring them after a page reload. */
 async function ensureAnalysis() {
   if (state.analysis) return true;
+  const saved = loadSavedResults();
+  if (saved && Array.isArray(saved.pairs)) {
+    setAnalysis(saved);
+    return true;
+  }
   const runId = loadRunId();
   if (!runId) return false;
   try {
     setAnalysis(await fetchRun(runId));
     return true;
   } catch (err) {
-    clearRunId();
+    clearRun();
     renderNotice($("upload-error"), err.status === 404
       ? "Your previous results have expired (the server was restarted). Please analyze again."
       : err.message);

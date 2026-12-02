@@ -1,0 +1,9 @@
+# Everything for development: the app, plus tests, benchmarks and checks.
+-r requirements.txt
+
+# Runtime graphs for the complexity analysis (benchmarks/)
+matplotlib==3.9.2
+
+# Unit tests and a static check
+pytest==8.3.3
+pyflakes==4.1.0

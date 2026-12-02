@@ -223,6 +223,75 @@ def test_pair_detail_errors(client, query, status):
     assert "error" in response.get_json()
 
 
+# ---- POST /api/pair (stateless, for serverless hosting) ----------------------
+
+def post_pair(client, *files, **settings):
+    return client.post("/api/pair", data=upload(*files, **settings),
+                       content_type="multipart/form-data")
+
+
+def test_post_pair_needs_no_stored_run(client):
+    """A fresh app (another Vercel instance) has no runs, yet the detail works."""
+    response = post_pair(client, ("ali.txt", ORIGINAL), ("sara.txt", COPIED))
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["run_id"] is None
+    assert (data["doc_a"]["name"], data["doc_b"]["name"]) == ("ali.txt", "sara.txt")
+    assert "".join(s["text"] for s in data["doc_b"]["segments"]) == COPIED
+    assert data["matches"] and data["lcs"]["length"] > 0
+
+
+def test_post_pair_matches_the_stored_run_detail(client):
+    analyze(client, *BATCH)
+    stored = client.get("/api/pair?a=0&b=1").get_json()
+    fresh = create_app({"TESTING": True}).test_client()
+    stateless = post_pair(fresh, ("ali.txt", ORIGINAL), ("sara.txt", COPIED)).get_json()
+    assert stateless["scores"] == stored["scores"]
+    assert stateless["matches"] == stored["matches"]
+
+
+def test_post_pair_uses_the_sent_settings(client):
+    weights = {"w_lcs": 0, "w_rabin_karp": 0, "w_jaccard": 1}
+    data = post_pair(client, ("a.txt", ORIGINAL), ("b.txt", COPIED), **weights).get_json()
+    assert data["scores"]["final"] == data["scores"]["jaccard"]
+
+
+@pytest.mark.parametrize("files, message", [
+    ([("a.txt", ORIGINAL)], "exactly 2"),
+    ([("a.txt", ORIGINAL), ("b.txt", COPIED), ("c.txt", HASHING)], "exactly 2"),
+    ([("a.txt", ORIGINAL), ("b.rtf", COPIED)], "could not be used"),
+])
+def test_post_pair_errors(client, files, message):
+    response = post_pair(client, *files)
+    assert response.status_code == 400
+    assert message in response.get_json()["error"]
+
+
+# ---- hosting configuration --------------------------------------------------
+
+def test_root_app_module_exposes_a_flask_app():
+    """Vercel imports `app` from app.py at the project root."""
+    import app as entry
+    assert entry.app.test_client().get("/api/health").get_json() == {"status": "ok"}
+
+
+def test_upload_limit_is_lower_on_vercel(monkeypatch):
+    import importlib
+
+    import config
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.delenv("MAX_UPLOAD_MB", raising=False)
+    try:
+        assert importlib.reload(config).MAX_UPLOAD_MB == 4
+        monkeypatch.setenv("MAX_UPLOAD_MB", "3.5")
+        assert importlib.reload(config).MAX_UPLOAD_MB == 3.5
+    finally:
+        monkeypatch.delenv("VERCEL")
+        monkeypatch.delenv("MAX_UPLOAD_MB")
+        importlib.reload(config)
+    assert config.MAX_UPLOAD_MB == 50
+
+
 def test_pair_before_any_run(client):
     response = client.get("/api/pair?a=0&b=1")
     assert response.status_code == 404

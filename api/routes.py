@@ -5,8 +5,14 @@ GET  /api/defaults                   default settings (to fill the settings form
 POST /api/analyze                    upload files + settings -> ranked pairs
 GET  /api/runs/<run_id>              ranked pairs of an earlier run
 GET  /api/pair?a=<id>&b=<id>[&run=]  both texts with match spans for highlighting
+POST /api/pair                       the same, from the two files themselves
 
 All errors are JSON: {"error": "...", "details": [...]} (see api/errors.py).
+
+Stored runs live in this server process's memory. On a serverless host such
+as Vercel, the next request may reach a different instance that does not have
+the run, so GET /api/pair can answer 404. The frontend then sends the two
+files to POST /api/pair, which needs no stored state.
 """
 
 from __future__ import annotations
@@ -139,3 +145,26 @@ def get_pair():
     doc_a, doc_b = analysis.documents[a], analysis.documents[b]
     detail = pair_detail(doc_a, doc_b, analysis.settings)
     return jsonify({"run_id": run_id, **pair_detail_to_dict(detail, doc_a, doc_b)})
+
+
+@bp.post("/pair")
+def post_pair():
+    """Stateless pair detail: the two files are sent again, no run id needed.
+
+    Request (multipart/form-data):
+        files: exactly two files, document A first.
+        The same optional settings fields as /api/analyze, so the scores
+        match the ranking the teacher is looking at.
+
+    Response 200: as GET /api/pair, with run_id null and document ids 0 and 1.
+
+    Errors: 400 for not exactly two files, a bad file or an invalid setting;
+            413 if the two files exceed the upload limit.
+    """
+    settings = parse_settings(request.form)
+    files = [f for f in request.files.getlist("files") if f is not None and (f.filename or "")]
+    if len(files) != 2:
+        raise ApiError(400, f"Send exactly 2 files to compare (received {len(files)}).")
+    doc_a, doc_b = load_uploads(files, settings, min_documents=2, max_documents=2)
+    detail = pair_detail(doc_a, doc_b, settings)
+    return jsonify({"run_id": None, **pair_detail_to_dict(detail, doc_a, doc_b)})

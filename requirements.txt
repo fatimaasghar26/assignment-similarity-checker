@@ -1,12 +1,9 @@
+# What the web app needs to run (this is all Vercel installs).
+# For tests and benchmarks use requirements-dev.txt instead.
+
 # Web server
 Flask==3.0.3
 
 # Text extraction from uploaded files (I/O only - no similarity logic)
 python-docx==1.1.2
 pypdf==4.3.1
-
-# Runtime graphs for the complexity analysis
-matplotlib==3.9.2
-
-# Unit tests
-pytest==8.3.3

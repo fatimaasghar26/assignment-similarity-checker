@@ -4,16 +4,26 @@ Every value here can be overridden per request from the frontend settings panel
 (see api/validation.py -> parse_settings).
 """
 
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
-FRONTEND_DIR = BASE_DIR / "frontend"
+# The web pages live in public/ because Vercel serves that folder from its CDN.
+# Locally, Flask serves the same folder (api/app.py).
+FRONTEND_DIR = BASE_DIR / "public"
 UPLOAD_DIR = BASE_DIR / "data" / "uploads"
 RESULTS_DIR = BASE_DIR / "results"
 
+# Vercel sets VERCEL=1 in every deployment.
+ON_VERCEL = os.environ.get("VERCEL") == "1"
+
 # ---- Uploads -------------------------------------------------------------
 ALLOWED_EXTENSIONS = {"txt", "docx", "pdf"}
-MAX_UPLOAD_MB = 50          # total size of one upload request
+# Total size of one upload request. Vercel functions reject request bodies over
+# 4.5 MB, so the default there is 4 MB (leaving room for the form's own
+# overhead); locally it is 50 MB. The MAX_UPLOAD_MB environment variable
+# overrides both.
+MAX_UPLOAD_MB = float(os.environ.get("MAX_UPLOAD_MB", 4 if ON_VERCEL else 50))
 MAX_DOCUMENTS = 200
 MIN_DOCUMENTS = 2
 

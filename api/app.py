@@ -48,7 +48,9 @@ def _add_cors(app: Flask) -> None:
 def create_app(overrides: dict[str, Any] | None = None) -> Flask:
     """Build the Flask app.
 
-    - Serves frontend/ as static files: "/" -> index.html, "/css/..." etc.
+    - Serves public/ as static files: "/" -> index.html, "/css/..." etc.
+      (On Vercel the CDN serves public/ before requests reach Flask; these
+      routes make the same files work when running locally.)
     - Registers the API blueprint under /api.
     - Limits the request size to config.MAX_UPLOAD_MB (larger -> JSON 413).
     - Adds CORS headers for local origins and JSON error handlers.
@@ -63,7 +65,7 @@ def create_app(overrides: dict[str, Any] | None = None) -> Flask:
     app = Flask(__name__, static_folder=None)
     app.url_map.converters["frontend"] = FrontendPathConverter
     app.config.update(
-        MAX_CONTENT_LENGTH=config.MAX_UPLOAD_MB * 2**20,
+        MAX_CONTENT_LENGTH=int(config.MAX_UPLOAD_MB * 2**20),
         MAX_DOCUMENTS=config.MAX_DOCUMENTS,
         MIN_DOCUMENTS=config.MIN_DOCUMENTS,
         MAX_STORED_RUNS=config.MAX_STORED_RUNS,
@@ -88,7 +90,7 @@ def create_app(overrides: dict[str, Any] | None = None) -> Flask:
 
     @app.get("/<frontend:filename>")
     def frontend_file(filename: str):
-        # send_from_directory rejects paths that escape frontend/ ("../").
+        # send_from_directory rejects paths that escape public/ ("../").
         return send_from_directory(frontend_dir, filename)
 
     return app

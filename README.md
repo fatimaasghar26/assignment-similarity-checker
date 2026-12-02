@@ -12,7 +12,9 @@ hand: no `difflib`, no plagiarism libraries, no `sorted()` or `heapq` for rankin
 
 ```
 assignment-similarity-checker/
-├── run.py                  # starts the Flask server
+├── run.py                  # starts the Flask server locally
+├── app.py                  # entry point for Vercel (exposes `app`)
+├── vercel.json             # Vercel settings (what to leave out of the deployment)
 ├── config.py               # default settings (n-gram size, weights, thresholds, hash constants)
 ├── models.py               # dataclasses: Document, MatchSpan, PairScores, PairResult, AnalysisSettings
 ├── pipeline.py             # orchestration: documents -> filter -> score -> rank (+ naive baseline)
@@ -34,7 +36,7 @@ assignment-similarity-checker/
 │   ├── max_heap.py         # max-heap, heap sort, top-t
 │   └── ranker.py           # picks the ranking method
 ├── api/
-│   ├── app.py              # Flask app factory, serves frontend/, CORS, size limit
+│   ├── app.py              # Flask app factory, serves public/, CORS, size limit
 │   ├── errors.py           # JSON error responses
 │   ├── routes.py           # /api/analyze, /api/pair, /api/runs/..., /api/health
 │   ├── validation.py       # file and settings checks
@@ -44,14 +46,16 @@ assignment-similarity-checker/
 │   ├── timing.py           # timing helper
 │   ├── run_benchmarks.py   # experiments: per-pair length and 10–200 documents
 │   └── plots.py            # matplotlib graphs
-├── frontend/
+├── public/                 # the web pages (served by Flask locally, by Vercel's CDN online)
 │   ├── index.html          # upload + settings, ranked table, side-by-side view
 │   ├── css/styles.css      # responsive layout (web and mobile)
 │   └── js/                 # api.js (fetch), ui.js (rendering), main.js (events)
-├── tests/                  # pytest correctness tests (skipped until implemented)
-├── data/samples/           # sample submissions for demos
+├── tests/                  # pytest tests
+├── data/samples/           # 20 sample submissions + ground_truth.csv, for demos
 ├── data/uploads/           # (git-ignored)
-└── results/                # benchmark CSVs and PNG graphs (git-ignored)
+├── results/                # benchmark CSVs, PNG graphs and summary.txt
+├── requirements.txt        # what the app needs to run (all Vercel installs)
+└── requirements-dev.txt    # + matplotlib, pytest, pyflakes for tests and benchmarks
 ```
 
 ## How to run
@@ -62,8 +66,11 @@ You need Python 3.10 or newer (https://www.python.org/downloads/; tick "Add Pyth
 cd assignment-similarity-checker
 python -m venv .venv
 .venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 ```
+
+`requirements-dev.txt` includes everything; `requirements.txt` alone is enough
+to run the web app, but not the tests or benchmarks.
 
 Use `python -m pip`, not plain `pip`: `pip.exe` stores the folder's absolute
 path, so it stops working if the project folder is moved, while `python -m pip`
@@ -89,9 +96,10 @@ debugger. It only listens on this PC, because the debugger can run code.
 |---|---|---|
 | GET | `/api/health` | `{"status": "ok"}` |
 | GET | `/api/defaults` | default settings and upload limits |
-| POST | `/api/analyze` | upload files (field `files`, 2–200 files, 50 MB total) + settings → ranked pairs |
+| POST | `/api/analyze` | upload files (field `files`, 2–200 files, 50 MB total locally, 4 MB on Vercel) + settings → ranked pairs |
 | GET | `/api/runs/<run_id>` | ranked pairs of an earlier run |
 | GET | `/api/pair?a=0&b=3[&run=<run_id>]` | both texts with match ranges and highlight segments (latest run by default) |
+| POST | `/api/pair` | the same, computed from two uploaded files (field `files`) + the same settings; needs no stored run |
 
 Optional settings for `/api/analyze` (form fields): `ngram_size`, `phrase_length`,
 `filter_threshold` (or `threshold`), `suspicious_threshold`, `w_lcs`,
@@ -105,6 +113,32 @@ size limit; 404 for an unknown run or document id.
 
 CORS is enabled for `localhost` / `127.0.0.1` origins only, so a frontend served
 from another local dev server (e.g. VS Code Live Server) can call the API.
+
+## Deploying on Vercel
+
+The repository is ready to import into Vercel with no extra settings:
+
+1. On vercel.com, choose **Add New → Project**, import the GitHub repository
+   `assignment-similarity-checker` (allow Vercel to read it), and keep the
+   detected settings. Vercel finds the Flask `app` in `app.py`, installs
+   `requirements.txt`, serves `public/` from its CDN and uses Python 3.12
+   (`.python-version`).
+2. Press **Deploy**, then share the `*.vercel.app` link.
+
+How the app behaves differently there:
+
+- **Upload limit 4 MB per analysis.** Vercel functions reject request bodies
+  over 4.5 MB, so the limit drops automatically when the `VERCEL` environment
+  variable is set. Plain-text batches fit easily; for larger PDF batches run
+  the app locally. Set the `MAX_UPLOAD_MB` environment variable to change it.
+- **No shared server memory.** Each request can reach a different server
+  instance, so a stored run may be missing when you press **View**. The page
+  then sends the two files to `POST /api/pair` and gets the same result. The
+  results page is also kept in the browser tab, so reloading it works. After a
+  reload the uploaded files themselves are gone, so viewing a pair may ask you
+  to analyze again.
+- Benchmarks, tests, results and sample data are left out of the deployed
+  function (`vercel.json`), so `matplotlib` and `pytest` are not installed.
 
 Run the tests:
 
