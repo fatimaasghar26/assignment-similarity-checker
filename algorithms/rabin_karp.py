@@ -104,8 +104,10 @@ def find_shared_phrases(a: list[str], b: list[str], k: int,
 
 def rabin_karp_similarity(a: list[str], b: list[str], k: int,
                           a_codes: list[int] | None = None,
-                          b_codes: list[int] | None = None) -> PhraseMatchResult:
-    """Rabin-Karp matches plus the score: matched windows / total windows.
+                          b_codes: list[int] | None = None,
+                          min_windows: int = 1) -> PhraseMatchResult:
+    """Rabin-Karp matches plus the score (containment of matched windows,
+    see phrases.summarize_matches).
 
     Use phrases.merge_matches(result.matches, k) to get passages to highlight.
 
@@ -113,4 +115,4 @@ def rabin_karp_similarity(a: list[str], b: list[str], k: int,
     Space: O(n + m + z).
     """
     matches = find_shared_phrases(a, b, k, a_codes, b_codes)
-    return summarize_matches(matches, len(a), len(b), k)
+    return summarize_matches(matches, len(a), len(b), k, min_windows)

@@ -82,14 +82,16 @@ function extensionOf(name) {
  * @param {HTMLElement} list
  * @param {File[]} files
  * @param {function(number): void} onRemove - Called with the file's index.
+ * @param {number} [maxBytes] - Files larger than this are marked as too big.
  */
-function renderFileList(list, files, onRemove) {
+function renderFileList(list, files, onRemove, maxBytes = Infinity) {
   list.replaceChildren(...files.map((file, index) => {
     const ext = extensionOf(file.name);
-    return el("li", { class: "file-item" },
+    const tooBig = file.size > maxBytes;
+    return el("li", { class: tooBig ? "file-item too-big" : "file-item" },
       el("span", { class: `file-type ${ext}`, text: ext || "?" }),
       el("span", { class: "file-name", text: file.name, title: file.name }),
-      el("span", { class: "file-size", text: formatBytes(file.size) }),
+      el("span", { class: "file-size", text: tooBig ? `${formatBytes(file.size)}, too big` : formatBytes(file.size) }),
       el("button", {
         type: "button", class: "icon-btn", "aria-label": `Remove ${file.name}`,
         onclick: () => onRemove(index),
@@ -185,7 +187,7 @@ function renderPairRow(pair, threshold, onView) {
           el("i", { class: level, style: `width:${Math.max(2, s.final * 100)}%` })))),
     sub("LCS", s.lcs),
     sub("Rabin-Karp", s.rabin_karp),
-    sub("Jaccard", s.jaccard),
+    sub("N-gram", s.jaccard),
     el("td", { class: "col-action" },
       el("button", {
         type: "button", class: "btn secondary small",
@@ -204,7 +206,7 @@ function renderScoreChips(container, scores, threshold) {
     chip("Final", scores.final, `final ${scoreLevel(scores.final, threshold)}`),
     chip("LCS", scores.lcs),
     chip("Rabin-Karp", scores.rabin_karp),
-    chip("Jaccard", scores.jaccard));
+    chip("N-gram", scores.jaccard));
 }
 
 /**

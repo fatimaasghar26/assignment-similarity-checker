@@ -66,8 +66,11 @@ class PhraseMatchResult:
         matched_windows_b: Distinct windows of B that occur somewhere in A.
         total_windows: (n - k + 1) + (m - k + 1), counting 0 for a document
             shorter than k.
-        score: (matched_windows_a + matched_windows_b) / total_windows, in [0, 1];
-            0.0 when there are no windows.
+        score: containment, the larger of "share of A's windows matched" and
+            "share of B's windows matched", in [0, 1]. A short answer copied
+            whole from a long source scores 1. 0.0 when there are no windows.
+        resemblance: (matched_windows_a + matched_windows_b) / total_windows,
+            the earlier symmetric score, kept for comparison.
     """
 
     matches: list[tuple[int, int]]
@@ -75,13 +78,17 @@ class PhraseMatchResult:
     matched_windows_b: int
     total_windows: int
     score: float
+    resemblance: float = 0.0
 
 
 @dataclass
 class PairScores:
     """Individual and combined similarity scores, each in [0, 1].
 
-    lcs and rabin_karp are None when the pair was dropped by the Jaccard filter.
+    All three are containment scores: how much of the shorter document is
+    found in the other. `jaccard` keeps its name for API compatibility but
+    holds the n-gram containment |A ∩ B| / min(|A|, |B|), not Jaccard.
+    lcs and rabin_karp are None when the pair was dropped by the n-gram filter.
     """
 
     jaccard: float
@@ -114,6 +121,7 @@ class AnalysisSettings:
     ranking_method: str = config.RANKING_METHOD
     remove_stopwords: bool = config.REMOVE_STOPWORDS
     top: int | None = None      # return only the top results (None = all pairs)
+    ignore_common_text: bool = config.IGNORE_COMMON_TEXT   # drop text most submissions share
 
 
 @dataclass
@@ -125,9 +133,12 @@ class AnalysisResult:
         pairs: Pair results ranked from most to least suspicious.
         settings: Settings used for the run.
         stats: Counts and per-stage timings in milliseconds.
+        ignored_ngrams: Hashes of the shared-text n-grams removed from every
+            document (template files + text most submissions share).
     """
 
     documents: list[Document]
     pairs: list[PairResult]
     settings: AnalysisSettings
     stats: dict[str, float] = field(default_factory=dict)
+    ignored_ngrams: set[int] = field(default_factory=set)

@@ -45,7 +45,7 @@ class LCSResult:
 
     Attributes:
         length: Number of words in the LCS.
-        similarity: 2 * length / (m + n), in [0, 1].
+        similarity: length / min(m, n) (containment), in [0, 1].
         a_indices: Positions in A of the matched words, increasing.
         b_indices: Positions in B of the matched words; a[a_indices[t]] ==
             b[b_indices[t]] for every t. Both are empty when only the
@@ -60,14 +60,22 @@ class LCSResult:
     method: str = "two-row"
 
 
-def lcs_similarity_from_length(length: int, m: int, n: int) -> float:
-    """2 * LCS / (m + n): 1.0 for identical sequences, 0.0 if nothing in common.
+def lcs_similarity_from_length(length: int, m: int, n: int, min_words: int = 1) -> float:
+    """LCS / min(m, n): the share of the shorter document that appears, in
+    order, in the longer one (containment).
 
-    Returns 0.0 when both documents are empty.
+    1.0 for identical sequences and for a short text copied whole into (or
+    from) a longer one; 0.0 if nothing is in common or a document is empty.
+    The earlier formula 2 * LCS / (m + n) gave such a copy only about 0.5.
+
+    min_words is the smallest denominator, so a document of a few words
+    cannot score 1.0 just because those words occur in a long document.
 
     Time:  O(1).
     """
-    return 2 * length / (m + n) if m + n else 0.0
+    if m == 0 or n == 0:
+        return 0.0
+    return min(1.0, length / max(min(m, n), min_words, 1))
 
 
 # ---- (a) Two-row DP: length only -----------------------------------------

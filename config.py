@@ -45,10 +45,28 @@ HASH_BASE = 1_000_003
 HASH_MOD = (1 << 61) - 1
 
 # ---- Algorithm parameters -----------------------------------------------
-NGRAM_SIZE = 3            # words per n-gram for the Jaccard filter
+NGRAM_SIZE = 3            # words per n-gram for the n-gram filter
 PHRASE_LENGTH = 5         # minimum shared phrase (in words) for Rabin-Karp
-FILTER_THRESHOLD = 0.05   # pairs with Jaccard below this skip LCS / Rabin-Karp
-SUSPICIOUS_THRESHOLD = 0.50  # combined score at or above this is flagged
+FILTER_THRESHOLD = 0.05   # pairs with n-gram containment below this skip LCS / Rabin-Karp
+# Combined score at or above this is flagged. Tuned on real student answers
+# (Clough & Stevenson corpus, 95 answers to 5 questions): independent answers
+# scored at most 0.257, so 0.30 flags no independent pair and still catches
+# 71% of the copied ones (the old 0.50 caught 19%). The ranking order does
+# not depend on this value; it only decides what is marked "suspicious".
+SUSPICIOUS_THRESHOLD = 0.30
+
+# Scores are containment (share of the SHORTER document found in the other).
+# A document shorter than this many words (after stop words are removed) is
+# scored as if it had this many, so a few common words cannot look like a
+# complete copy.
+CONTAINMENT_MIN_WORDS = 20
+
+# Shared text: word n-grams found in at least COMMON_TEXT_SHARE of the
+# submissions (the assignment question, a course name in every header) are
+# ignored when comparing, once a batch has COMMON_TEXT_MIN_DOCS or more files.
+IGNORE_COMMON_TEXT = True
+COMMON_TEXT_SHARE = 0.8
+COMMON_TEXT_MIN_DOCS = 5
 
 # Weights of the combined score; they must sum to 1.0.
 WEIGHTS = {

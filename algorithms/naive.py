@@ -72,12 +72,7 @@ def naive_jaccard(a: list[str], b: list[str], n: int) -> float:
     Time:  O((n_a + n_b) * n) per pair.
     Space: O((n_a + n_b) * n).
     """
-    def grams(tokens: list[str]) -> set[tuple[str, ...]]:
-        if 0 < len(tokens) < n:
-            return {tuple(tokens)}
-        return {tuple(tokens[i:i + n]) for i in range(len(tokens) - n + 1)}
-
-    grams_a, grams_b = grams(a), grams(b)
+    grams_a, grams_b = _grams(a, n), _grams(b, n)
     common = 0
     for gram in grams_a:
         if gram in grams_b:
@@ -86,8 +81,34 @@ def naive_jaccard(a: list[str], b: list[str], n: int) -> float:
     return common / union if union else 0.0
 
 
-def naive_similarity(a: list[str], b: list[str], k: int) -> PhraseMatchResult:
-    """Naive matches plus the score: matched windows / total windows.
+def _grams(tokens: list[str], n: int) -> set[tuple[str, ...]]:
+    """The set of word n-grams as tuples (one n-gram if shorter than n)."""
+    if 0 < len(tokens) < n:
+        return {tuple(tokens)}
+    return {tuple(tokens[i:i + n]) for i in range(len(tokens) - n + 1)}
+
+
+def naive_containment(a: list[str], b: list[str], n: int, min_size: int = 1) -> float:
+    """Containment of the word n-grams, rebuilt from the text for this pair:
+    |A ∩ B| / max(min(|A|, |B|), min_size). Same value as
+    ngram.containment_similarity on the hashed fingerprints.
+
+    Time:  O((n_a + n_b) * n) per pair.
+    Space: O((n_a + n_b) * n).
+    """
+    grams_a, grams_b = _grams(a, n), _grams(b, n)
+    if not grams_a or not grams_b:
+        return 0.0
+    common = 0
+    for gram in grams_a:
+        if gram in grams_b:
+            common += 1
+    return min(1.0, common / max(min(len(grams_a), len(grams_b)), min_size))
+
+
+def naive_similarity(a: list[str], b: list[str], k: int,
+                     min_windows: int = 1) -> PhraseMatchResult:
+    """Naive matches plus the score (see phrases.summarize_matches).
 
     Uses the same summarize_matches as Rabin-Karp, so the two scores are
     identical whenever the matches are identical.
@@ -96,4 +117,4 @@ def naive_similarity(a: list[str], b: list[str], k: int) -> PhraseMatchResult:
     Space: O(n + m + z), z = number of matches.
     """
     matches = naive_common_phrases(a, b, k)
-    return summarize_matches(matches, len(a), len(b), k)
+    return summarize_matches(matches, len(a), len(b), k, min_windows)

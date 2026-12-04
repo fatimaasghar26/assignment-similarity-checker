@@ -45,7 +45,7 @@ from typing import Any, Callable
 import config
 from algorithms.lcs import lcs_length_optimized
 from algorithms.naive import naive_common_phrases
-from algorithms.ngram import build_fingerprint, build_fingerprints, jaccard_filter, jaccard_similarity
+from algorithms.ngram import build_fingerprint, build_fingerprints, containment_similarity, ngram_filter
 from algorithms.rabin_karp import find_shared_phrases
 from benchmarks import plots
 from benchmarks.dataset_generator import (
@@ -57,7 +57,15 @@ from benchmarks.dataset_generator import (
 )
 from benchmarks.timing import measure, plan_pairs, time_plan, warm_up
 from models import AnalysisResult, AnalysisSettings, Document
-from pipeline import generate_pairs, prepare_document, run_optimized, score_candidate, skipped_pair
+from pipeline import (
+    _min_windows,
+    generate_pairs,
+    ngram_score,
+    prepare_batch,
+    run_optimized,
+    score_candidate,
+    skipped_pair,
+)
 from preprocessing.normalizer import preprocess
 from ranking.ranker import rank_pairs
 
@@ -80,7 +88,8 @@ def log(message: str) -> None:
 # ============================================================================
 
 def prepare_all(texts: list[tuple[str, str]], settings: AnalysisSettings) -> list[Document]:
-    return [prepare_document(i, name, text, settings) for i, (name, text) in enumerate(texts)]
+    """The pipeline's real preparation step, shared-text removal included."""
+    return prepare_batch(texts, settings)[0]
 
 
 @dataclass
@@ -113,10 +122,10 @@ def unfiltered_pipeline_job(docs: list[Document], pairs: list[tuple[int, int]],
     """
     fingerprints = [doc.fingerprint for doc in docs]
     placeholder = [skipped_pair(docs[i], docs[j], 0.0, settings) for i, j in pairs]
-    screening = call_job(lambda: jaccard_filter(fingerprints, 0.0))
+    min_ngrams = _min_windows(settings.ngram_size)
+    screening = call_job(lambda: ngram_filter(fingerprints, 0.0, min_ngrams))
     scoring = pair_job(
-        lambda i, j: score_candidate(docs[i], docs[j],
-                                     jaccard_similarity(docs[i].fingerprint, docs[j].fingerprint),
+        lambda i, j: score_candidate(docs[i], docs[j], ngram_score(docs[i], docs[j], settings),
                                      settings),
         pairs, budget, seed)
     ranking = call_job(lambda: rank_pairs(placeholder, settings.ranking_method))
@@ -213,7 +222,8 @@ def bench_documents(doc_counts: list[int], settings: AnalysisSettings, budget: f
         jobs[(d, "rabin_karp")] = pair_job(
             lambda i, j, t=toks: find_shared_phrases(t[i], t[j], w), pairs, budget, d)
         jobs[(d, "ngram")] = call_job(
-            lambda t=toks: jaccard_filter(build_fingerprints(t, n), settings.filter_threshold))
+            lambda t=toks: ngram_filter(build_fingerprints(t, n), settings.filter_threshold,
+                                        _min_windows(n)))
         jobs[(d, "lcs")] = pair_job(
             lambda i, j, t=toks: lcs_length_optimized(t[i], t[j]), pairs, budget, d)
         jobs[(d, "pipeline_no_filter")] = unfiltered_pipeline_job(docs, pairs, settings, budget, d)
@@ -298,7 +308,7 @@ def bench_lengths(lengths: list[int], settings: AnalysisSettings, repeats: int, 
         jobs[(length, "naive")] = call_job(lambda a=a, b=b: naive_common_phrases(a, b, w))
         jobs[(length, "rabin_karp")] = call_job(lambda a=a, b=b: find_shared_phrases(a, b, w))
         jobs[(length, "ngram")] = call_job(
-            lambda a=a, b=b: jaccard_similarity(build_fingerprint(a, n), build_fingerprint(b, n)))
+            lambda a=a, b=b: containment_similarity(build_fingerprint(a, n), build_fingerprint(b, n)))
         jobs[(length, "lcs")] = call_job(lambda a=a, b=b: lcs_length_optimized(a, b))
     runs = run_rounds(jobs, repeats, "length")
 

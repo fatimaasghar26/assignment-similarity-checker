@@ -1,0 +1,29 @@
+Accuracy on real student answers (Clough & Stevenson corpus)
+=============================================================
+
+Settings: suspicious threshold 0.3, filter 0.05, n-gram 3, phrase 5, weights {'lcs': 0.4, 'rabin_karp': 0.35, 'jaccard': 0.25}
+
+55 copied and 38 independent (source, answer) pairs
+
+category   n final mean    min    max  passed filter  flagged
+cut       17       0.70   0.23   0.97         17/17    16/17
+light     19       0.49   0.17   0.98         19/19    14/19
+heavy     19       0.28   0.00   0.85         15/19     9/19
+non       38       0.00   0.00   0.01          0/38     0/38
+
+Flagged at the default threshold: precision 1.00, recall 0.71 (39 of 55 copies, 0 independent answers flagged)
+Ranking quality (AUC: chance a copy outscores an independent answer): 0.980
+Highest independent answer vs the source: 0.012
+Highest pair of two students where at least one wrote independently: 0.257
+  (the false alarm the threshold must stay above when no source is uploaded,
+   which is the usual case in a class; hence the default 0.30, not 0.10)
+
+Threshold sweep (source vs answer):
+  0.10: precision 1.00  recall 0.93  false alarms 0
+  0.15: precision 1.00  recall 0.91  false alarms 0
+  0.20: precision 1.00  recall 0.84  false alarms 0
+  0.25: precision 1.00  recall 0.76  false alarms 0
+  0.30: precision 1.00  recall 0.71  false alarms 0
+  0.35: precision 1.00  recall 0.62  false alarms 0
+  0.40: precision 1.00  recall 0.56  false alarms 0
+  0.50: precision 1.00  recall 0.40  false alarms 0

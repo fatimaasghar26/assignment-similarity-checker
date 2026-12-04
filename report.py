@@ -102,9 +102,14 @@ def settings_to_dict(settings: AnalysisSettings) -> dict[str, Any]:
 
 
 def analysis_to_dict(analysis: AnalysisResult) -> dict[str, Any]:
-    """The whole run: settings, documents, ranked pairs and stats.
+    """The whole run: settings, documents, ranked pairs, stats, and the
+    shared-text n-grams that were ignored.
 
-    Time:  O(k + total matched passages).
+    ignored_ngrams are decimal strings: the hashes go up to 2^61, more than a
+    JavaScript number holds exactly, and the pair view must send them back
+    unchanged.
+
+    Time:  O(k + total matched passages + ignored n-grams).
     """
     return {
         "settings": settings_to_dict(analysis.settings),
@@ -112,6 +117,7 @@ def analysis_to_dict(analysis: AnalysisResult) -> dict[str, Any]:
         "pairs": [pair_to_dict(result, analysis.documents, rank)
                   for rank, result in enumerate(analysis.pairs, start=1)],
         "stats": dict(analysis.stats),
+        "ignored_ngrams": [str(h) for h in sorted(analysis.ignored_ngrams)],
     }
 
 

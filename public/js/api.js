@@ -68,41 +68,131 @@ function getDefaults() {
 }
 
 /**
- * Upload the files and settings, run the analysis.
- *
- * Uses XMLHttpRequest instead of fetch only because fetch cannot report
- * upload progress, which matters for large PDF batches.
- *
- * @param {File[]} files - Selected submissions.
- * @param {Object<string, string>} settings - Form field name -> value.
- * @param {function(number): void} [onUploadProgress] - Called with 0..100.
- * @returns {Promise<Object>} {run_id, settings, documents, pairs, stats}
+ * POST multipart form data with upload progress.
+ * (XMLHttpRequest instead of fetch only because fetch cannot report upload progress.)
+ * @param {string} path
+ * @param {FormData} form
+ * @param {function(number): void} [onProgress] - bytes sent so far
  */
-function analyzeSubmissions(files, settings, onUploadProgress) {
-  const form = new FormData();
-  for (const file of files) form.append("files", file, file.name);
-  for (const [name, value] of Object.entries(settings)) {
-    if (value !== "" && value !== null && value !== undefined) form.append(name, value);
-  }
-
+function postForm(path, form, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", API_BASE + "/api/analyze");
+    xhr.open("POST", API_BASE + path);
     xhr.setRequestHeader("Accept", "application/json");
-    if (onUploadProgress) {
-      xhr.upload.addEventListener("progress", (e) => {
-        if (e.lengthComputable) onUploadProgress(Math.round((e.loaded / e.total) * 100));
-      });
-      xhr.upload.addEventListener("load", () => onUploadProgress(100));
-    }
+    if (onProgress) xhr.upload.addEventListener("progress", (e) => onProgress(e.loaded));
     xhr.addEventListener("load", () => {
       try { resolve(parseResponse(xhr.status, xhr.responseText)); }
       catch (err) { reject(err); }
     });
-    xhr.addEventListener("error", () =>
-      reject(new ApiError(UNREACHABLE, 0)));
+    xhr.addEventListener("error", () => reject(new ApiError(UNREACHABLE, 0)));
     xhr.send(form);
   });
+}
+
+/** Room left in each request for the multipart headers around the files. */
+const BATCH_FILL = 0.9;
+
+/**
+ * Split files into batches whose total size fits in one request.
+ * A file larger than maxBytes gets a batch of its own (the caller refuses
+ * such files before uploading; the server would answer 413).
+ * @param {File[]} files
+ * @param {number} maxBytes
+ * @returns {File[][]}
+ */
+function batchesBySize(files, maxBytes) {
+  const batches = [];
+  let current = [];
+  let size = 0;
+  for (const file of files) {
+    if (current.length && size + file.size > maxBytes * BATCH_FILL) {
+      batches.push(current);
+      current = [];
+      size = 0;
+    }
+    current.push(file);
+    size += file.size;
+  }
+  if (current.length) batches.push(current);
+  return batches;
+}
+
+/**
+ * Extract the text of every file, uploading them in batches that each fit
+ * the server's request limit (4 MB on Vercel), up to 3 batches at a time.
+ * @param {File[]} files
+ * @param {number} maxBytes - The server's request limit.
+ * @param {function(number, number): void} [onProgress] - (bytes sent, total bytes)
+ * @returns {Promise<{documents: {name: string, text: string}[], errors: {file: string, error: string}[]}>}
+ *   documents in the same order as files (bad files left out, listed in errors).
+ */
+async function extractFiles(files, maxBytes, onProgress) {
+  const batches = batchesBySize(files, maxBytes);
+  const total = files.reduce((sum, f) => sum + f.size, 0);
+  const sent = batches.map(() => 0);
+  const results = new Array(batches.length);
+  let next = 0;
+  const report = () => onProgress && onProgress(sent.reduce((a, b) => a + b, 0), total);
+
+  async function worker() {
+    while (next < batches.length) {
+      const index = next++;
+      const form = new FormData();
+      for (const file of batches[index]) form.append("files", file, file.name);
+      results[index] = await postForm("/api/extract", form, (bytes) => {
+        sent[index] = Math.min(bytes, batches[index].reduce((s, f) => s + f.size, 0));
+        report();
+      });
+    }
+  }
+  await Promise.all([worker(), worker(), worker()].slice(0, batches.length));
+  return {
+    documents: results.flatMap((r) => r.documents),
+    errors: results.flatMap((r) => r.errors),
+  };
+}
+
+/**
+ * gzip a string in the browser (CompressionStream), or null if unsupported.
+ * @param {string} text
+ * @returns {Promise<Blob|null>}
+ */
+async function gzipText(text) {
+  if (typeof CompressionStream === "undefined") return null;
+  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
+  return new Response(stream).blob();
+}
+
+/**
+ * POST a JSON body, gzip-compressed when the browser can. Student texts
+ * compress about 3-4x, which keeps a whole class of text well under the
+ * request limit.
+ * @param {string} path
+ * @param {Object} body
+ */
+async function postJson(path, body) {
+  const json = JSON.stringify(body);
+  const zipped = json.length > 32 * 1024 ? await gzipText(json) : null;
+  const headers = { "Content-Type": "application/json", Accept: "application/json" };
+  if (zipped) headers["Content-Encoding"] = "gzip";
+  let response;
+  try {
+    response = await fetch(API_BASE + path, { method: "POST", headers, body: zipped || json });
+  } catch {
+    throw new ApiError(UNREACHABLE, 0);
+  }
+  return parseResponse(response.status, await response.text());
+}
+
+/**
+ * Run the analysis on extracted texts.
+ * @param {{name: string, text: string}[]} documents
+ * @param {{name: string, text: string}[]} templates - question / starter texts to ignore
+ * @param {Object<string, string>} settings - Form field name -> value.
+ * @returns {Promise<Object>} {run_id, settings, documents, pairs, stats, ignored_ngrams}
+ */
+function analyzeTexts(documents, templates, settings) {
+  return postJson("/api/analyze", { documents, templates, settings });
 }
 
 /**
@@ -126,28 +216,16 @@ function fetchPairDetail(runId, aId, bId) {
 }
 
 /**
- * Pair detail computed from the two files themselves (no stored run needed).
+ * Pair detail computed from the two texts themselves (no stored run needed).
  * Used when the server no longer has the run, e.g. on Vercel, where the next
  * request can reach a different server instance.
- * @param {File} fileA
- * @param {File} fileB
- * @param {Object<string, string>} settings - The settings used for the analysis.
+ * @param {{name: string, text: string}} docA
+ * @param {{name: string, text: string}} docB
+ * @param {Object} settings - The settings the analysis used.
+ * @param {string[]} ignoredNgrams - The analysis's ignored_ngrams, so shared
+ *   text is removed exactly as in the ranking.
  * @returns {Promise<Object>} same shape as fetchPairDetail
  */
-async function postPairDetail(fileA, fileB, settings) {
-  const form = new FormData();
-  form.append("files", fileA, fileA.name);
-  form.append("files", fileB, fileB.name);
-  for (const [name, value] of Object.entries(settings)) {
-    if (value !== "" && value !== null && value !== undefined) form.append(name, value);
-  }
-  let response;
-  try {
-    response = await fetch(API_BASE + "/api/pair", {
-      method: "POST", body: form, headers: { Accept: "application/json" },
-    });
-  } catch {
-    throw new ApiError(UNREACHABLE, 0);
-  }
-  return parseResponse(response.status, await response.text());
+function postPairDetail(docA, docB, settings, ignoredNgrams) {
+  return postJson("/api/pair", { a: docA, b: docB, settings, ignored_ngrams: ignoredNgrams || [] });
 }

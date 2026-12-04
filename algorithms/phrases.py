@@ -28,18 +28,27 @@ def window_count(length: int, k: int) -> int:
 
 
 def summarize_matches(matches: list[tuple[int, int]], n: int, m: int,
-                      k: int) -> PhraseMatchResult:
+                      k: int, min_windows: int = 1) -> PhraseMatchResult:
     """Count the distinct matched windows on each side and compute the score.
 
-    score = (matched windows of A + matched windows of B) / (total windows).
-    A window that matches several windows on the other side is counted once,
-    so the score stays in [0, 1], and two identical documents score 1.0.
+    score (containment) = max(matched windows of A / windows of A,
+                              matched windows of B / windows of B)
+    i.e. how much of the more-copied document is shared. A window that
+    matches several windows on the other side is counted once, so the score
+    stays in [0, 1]; identical documents, and a short answer copied whole
+    from a long article, both score 1.0.
+
+    resemblance = (matched windows of A + of B) / (all windows) is the older
+    symmetric score; it penalises length differences, so on real student
+    answers verbatim copies averaged only 0.40 with it.
 
     Args:
         matches: (i, j) hits, i in A (length n), j in B (length m).
         n: Number of tokens in A.
         m: Number of tokens in B.
         k: Phrase length.
+        min_windows: Smallest denominator per side, so a tiny document
+            cannot reach 1.0 from one or two shared phrases.
 
     Returns:
         PhraseMatchResult holding the hits and the counts.
@@ -61,10 +70,16 @@ def summarize_matches(matches: list[tuple[int, int]], n: int, m: int,
             matched_b += 1
 
     total = windows_a + windows_b
-    score = (matched_a + matched_b) / total if total else 0.0
+    resemblance = (matched_a + matched_b) / total if total else 0.0
+    if windows_a and windows_b:
+        floor = max(1, min_windows)
+        score = min(1.0, max(matched_a / max(windows_a, floor),
+                             matched_b / max(windows_b, floor)))
+    else:
+        score = 0.0
     return PhraseMatchResult(matches=matches, matched_windows_a=matched_a,
                              matched_windows_b=matched_b, total_windows=total,
-                             score=score)
+                             score=score, resemblance=resemblance)
 
 
 def merge_matches(matches: list[tuple[int, int]], k: int) -> list[MatchSpan]:

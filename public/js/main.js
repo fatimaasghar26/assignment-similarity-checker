@@ -6,40 +6,48 @@ const $ = (id) => document.getElementById(id);
 const PAGE_SIZE = 100;            // results rows rendered at a time
 const RUN_KEY = "similarity-checker:run";
 const RESULTS_KEY = "similarity-checker:results";
+const TEXTS_KEY = "similarity-checker:texts";
 
 const state = {
   files: [],                       // File objects chosen for upload
+  templates: [],                   // optional question / starter files whose text is ignored
   limits: { max_upload_mb: 50, min_documents: 2, max_documents: 200,
             allowed_extensions: ["docx", "pdf", "txt"] },
   defaults: null,                  // settings from /api/defaults
   analysis: null,                  // response of /api/analyze or /api/runs/<id>
-  // Snapshot of what the current analysis was run on: document id i = analyzedFiles[i].
-  // Needed to re-send a pair when the server no longer has the run (Vercel).
-  analyzedFiles: [],
+  // What the current analysis was run on: document id i = analyzedTexts[i]
+  // ({name, text}). Needed to re-send a pair when the server no longer has
+  // the run (Vercel); kept in the tab, so it also works after a reload.
+  analyzedTexts: [],
   analyzedSettings: null,
   visibleRows: PAGE_SIZE,
   compareToken: 0,                 // ignores responses of outdated pair requests
 };
 
 // ---- small storage wrapper (may be blocked in private mode) -----------------
-// The whole results JSON is kept for this tab, so a reload of the results page
-// works even when the server has forgotten the run (a restart, or a different
-// Vercel instance). Very large results may not fit (about 5 MB); then only the
-// run id is kept and the server is asked for the run.
+// The results JSON and the extracted texts are kept for this tab, so reloading
+// the results or a comparison works even when the server has forgotten the run
+// (a restart, or a different Vercel instance). Storage holds about 5 MB; if the
+// results do not fit, only the run id is kept and the server is asked for them.
 
+function trySave(key, value) {
+  try { sessionStorage.setItem(key, value); return true; }
+  catch { try { sessionStorage.removeItem(key); } catch { /* ignore */ } return false; }
+}
+function tryLoad(key) {
+  try { return JSON.parse(sessionStorage.getItem(key) || "null"); } catch { return null; }
+}
 function saveRun(data) {
-  try { sessionStorage.setItem(RUN_KEY, data.run_id); } catch { /* ignore */ }
-  try { sessionStorage.setItem(RESULTS_KEY, JSON.stringify(data)); }
-  catch { try { sessionStorage.removeItem(RESULTS_KEY); } catch { /* ignore */ } }
+  trySave(RUN_KEY, JSON.stringify(data.run_id));
+  trySave(RESULTS_KEY, JSON.stringify(data));
 }
-function loadRunId() {
-  try { return sessionStorage.getItem(RUN_KEY); } catch { return null; }
+function saveTexts() {
+  trySave(TEXTS_KEY, JSON.stringify({ texts: state.analyzedTexts, settings: state.analyzedSettings }));
 }
-function loadSavedResults() {
-  try { return JSON.parse(sessionStorage.getItem(RESULTS_KEY) || "null"); } catch { return null; }
-}
+function loadRunId() { return tryLoad(RUN_KEY); }
+function loadSavedResults() { return tryLoad(RESULTS_KEY); }
 function clearRun() {
-  try { sessionStorage.removeItem(RUN_KEY); sessionStorage.removeItem(RESULTS_KEY); } catch { /* ignore */ }
+  try { [RUN_KEY, RESULTS_KEY, TEXTS_KEY].forEach((k) => sessionStorage.removeItem(k)); } catch { /* ignore */ }
 }
 
 // =============================================================================
@@ -90,6 +98,7 @@ function readSettings() {
     top_k: $("top_k").value.trim(),
     ranking_method: $("ranking_method").value,
     remove_stopwords: $("remove_stopwords").checked ? "true" : "false",
+    ignore_common_text: $("ignore_common_text").checked ? "true" : "false",
   };
 }
 
@@ -105,6 +114,7 @@ function applySettings(s) {
   $("top_k").value = s.top ?? "";
   $("ranking_method").value = s.ranking_method;
   $("remove_stopwords").checked = s.remove_stopwords;
+  $("ignore_common_text").checked = s.ignore_common_text !== false;
   updateSettingOutputs();
 }
 
@@ -116,7 +126,8 @@ async function loadDefaults() {
     applySettings(data.settings);
     $("dropzone-hint").textContent =
       `${state.limits.allowed_extensions.map((e) => e.toUpperCase()).join(", ")} · ` +
-      `at least ${state.limits.min_documents} files · up to ${state.limits.max_upload_mb} MB in total`;
+      `at least ${state.limits.min_documents} files · up to ${state.limits.max_upload_mb} MB per file`;
+    refreshFiles();
   } catch (err) {
     renderNotice($("upload-error"), err.message);
   }
@@ -155,25 +166,42 @@ function removeFile(index) {
   refreshFiles();
 }
 
+const maxFileBytes = () => state.limits.max_upload_mb * 1024 * 1024 * BATCH_FILL;
+
 function refreshFiles() {
-  renderFileList($("file-list"), state.files, removeFile);
+  renderFileList($("file-list"), state.files, removeFile, maxFileBytes());
   const total = state.files.reduce((sum, f) => sum + f.size, 0);
   $("file-toolbar").hidden = state.files.length === 0;
   $("file-summary").textContent =
     `${state.files.length} file${state.files.length === 1 ? "" : "s"} · ${formatBytes(total)}`;
+  renderFileList($("template-list"), state.templates, removeTemplate, maxFileBytes());
+  $("clear-templates").hidden = state.templates.length === 0;
   updateUploadState();
+}
+
+/** Accept only supported, non-empty template files. */
+function setTemplates(fileList) {
+  state.templates = [...fileList].filter((f) =>
+    state.limits.allowed_extensions.includes(extensionOf(f.name)) && f.size > 0);
+  refreshFiles();
+}
+
+function removeTemplate(index) {
+  state.templates.splice(index, 1);
+  if (!state.templates.length) $("template-input").value = "";
+  refreshFiles();
 }
 
 /** Enable the Analyze button only when the batch can be sent; explain why not. */
 function updateUploadState() {
   const n = state.files.length;
-  const total = state.files.reduce((sum, f) => sum + f.size, 0);
   const { min_documents: min, max_documents: max, max_upload_mb: maxMb } = state.limits;
+  const tooBig = [...state.files, ...state.templates].find((f) => f.size > maxFileBytes());
   let problem = null;
   if (n === 0) problem = `Add at least ${min} files to start.`;
   else if (n < min) problem = `Add at least ${min - n} more file${min - n === 1 ? "" : "s"}.`;
   else if (n > max) problem = `Too many files: ${n} (the limit is ${max}).`;
-  else if (total > maxMb * 1024 * 1024) problem = `Total size ${formatBytes(total)} is over the ${maxMb} MB limit.`;
+  else if (tooBig) problem = `${tooBig.name} is ${formatBytes(tooBig.size)}; each file must be under ${maxMb} MB. Save it as a smaller PDF or as DOCX.`;
   else if (!normalisedWeights()) problem = "Set at least one score weight above 0%.";
   else if ($("top_k").value.trim() && !/^[1-9]\d*$/.test($("top_k").value.trim())) {
     problem = "“Show top” must be a whole number of at least 1 (or empty for all pairs).";
@@ -197,19 +225,30 @@ async function handleSubmit(event) {
 
   renderNotice($("upload-error"), null);
   button.disabled = true;
-  setButtonLoading(button, true, "Uploading…");
+  setButtonLoading(button, true, "Reading files…");
   document.querySelectorAll("#upload-form input, #upload-form select, #upload-form button:not(#analyze-button)")
     .forEach((c) => { c.disabled = true; });
 
   try {
-    const files = [...state.files];
     const settings = readSettings();
-    const data = await analyzeSubmissions(files, settings, (percent) => {
-      setButtonLoading(button, true, percent < 100 ? `Uploading ${percent}%` : "Analyzing…");
+    const limit = state.limits.max_upload_mb * 1024 * 1024;
+    // 1. Text out of every file, in batches that fit the server's request limit.
+    const files = [...state.files, ...state.templates];
+    const extracted = await extractFiles(files, limit, (sent, total) => {
+      setButtonLoading(button, true, `Reading files ${Math.round((sent / Math.max(total, 1)) * 100)}%`);
     });
-    state.analyzedFiles = files;
+    if (extracted.errors.length) {
+      throw new ApiError(`${extracted.errors.length} file(s) could not be used.`, 400, extracted.errors);
+    }
+    const documents = extracted.documents.slice(0, state.files.length);
+    const templates = extracted.documents.slice(state.files.length);
+    // 2. Compare the texts.
+    setButtonLoading(button, true, "Analyzing…");
+    const data = await analyzeTexts(documents, templates, settings);
+    state.analyzedTexts = documents;
     state.analyzedSettings = settings;
     setAnalysis(data);
+    saveTexts();
     location.hash = "#/results";
   } catch (err) {
     renderNotice($("upload-error"), err.message, err.details || []);
@@ -321,19 +360,22 @@ async function showComparison(aId, bId) {
 
 /**
  * Get one pair's detail: from the stored run if the server still has it,
- * otherwise by sending the two files again (stateless).
+ * otherwise by sending the two texts again (stateless) together with the
+ * shared text the analysis ignored, so the scores match the ranking.
  */
 async function loadPairDetail(data, aId, bId) {
-  const fileA = state.analyzedFiles[aId];
-  const fileB = state.analyzedFiles[bId];
+  const docA = state.analyzedTexts[aId];
+  const docB = state.analyzedTexts[bId];
   try {
     return await fetchPairDetail(data.run_id, aId, bId);
   } catch (err) {
     if (err.status !== 404) throw err;
-    if (fileA && fileB) return postPairDetail(fileA, fileB, state.analyzedSettings || {});
-    if (!state.analyzedFiles.length) {
-      throw new Error("The server no longer has these results, and the files are not in this " +
-                      "browser tab any more (the page was reloaded). Run the analysis again to compare pairs.");
+    if (docA && docB) {
+      return postPairDetail(docA, docB, state.analyzedSettings || {}, data.ignored_ngrams);
+    }
+    if (!state.analyzedTexts.length) {
+      throw new Error("The server no longer has these results, and this browser tab could not " +
+                      "keep the texts (they were too large to store). Run the analysis again to compare pairs.");
     }
     throw err;                                          // a document id that is not in this run
   }
@@ -407,6 +449,11 @@ function showView(name) {
 /** Make sure results are loaded, restoring them after a page reload. */
 async function ensureAnalysis() {
   if (state.analysis) return true;
+  const savedTexts = tryLoad(TEXTS_KEY);
+  if (savedTexts && Array.isArray(savedTexts.texts)) {
+    state.analyzedTexts = savedTexts.texts;
+    state.analyzedSettings = savedTexts.settings;
+  }
   const saved = loadSavedResults();
   if (saved && Array.isArray(saved.pairs)) {
     setAnalysis(saved);
@@ -486,6 +533,12 @@ function wireDropzone() {
 function init() {
   wireDropzone();
   $("clear-files").addEventListener("click", () => { state.files = []; refreshFiles(); });
+  $("template-input").addEventListener("change", (e) => setTemplates(e.target.files));
+  $("clear-templates").addEventListener("click", () => {
+    state.templates = [];
+    $("template-input").value = "";
+    refreshFiles();
+  });
   $("upload-form").addEventListener("input", (e) => {
     if (e.target.matches("input[type=range]")) updateSettingOutputs();
     else if (e.target.id === "top_k") updateUploadState();

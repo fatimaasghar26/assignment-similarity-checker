@@ -1,40 +1,40 @@
 Benchmark summary
 =================
 
-Settings: n-gram 3, phrase length 5, filter threshold 0.05, suspicious threshold 0.5, 3 runs averaged, budget 5.0 s
+Settings: n-gram 3, phrase length 5, filter threshold 0.05, suspicious threshold 0.3, 3 runs averaged, budget 5.0 s
 
 Runtime over all pairs (seconds; * = estimated from a sample of pairs)
 
  docs   pairs       preprocessing               naive          rabin_karp               ngram                 lcs  pipeline_no_filter     pipeline_filter
-   10      45              0.023               1.677               0.056               0.008               0.875               0.912               0.051 
-   25     300              0.060              11.802*              0.583               0.028               8.157*              7.195*              0.143 
-   50    1225              0.117              53.126*              1.635               0.060              27.040*             29.039*              0.333 
-  100    4950              0.224             181.844*              6.344*              0.154              89.265*             96.472*              0.698 
-  150   11175              0.312             426.435*             14.972*              0.328             221.219*            231.342*              1.036 
-  200   19900              0.432             645.259*             24.742*              0.495             370.266*            376.985*              1.484 
+   10      45              0.053               3.750               0.128               0.016               1.786               1.830               0.107 
+   25     300              0.128              22.250*              0.865               0.048              12.771*             12.754*              0.292 
+   50    1225              0.234              99.829*              3.370               0.117              55.976*             56.768*              0.672 
+  100    4950              0.490             357.156*             12.819*              0.302             192.500*            194.473*              1.229 
+  150   11175              0.729             814.456*             28.555*              0.667             482.310*            451.854*              2.089 
+  200   19900              0.906            1351.542*             51.167*              1.021             851.278*           1095.372*              3.453 
 
 Filter speed-up (pipeline without filter / with filter)
 
-  d= 10: x18  (2 of 45 pairs passed the filter)
-  d= 25: x50  (5 of 300 pairs passed the filter)
-  d= 50: x87  (10 of 1,225 pairs passed the filter)
-  d=100: x138  (20 of 4,950 pairs passed the filter)
-  d=150: x223  (30 of 11,175 pairs passed the filter)
-  d=200: x254  (40 of 19,900 pairs passed the filter)
+  d= 10: x17  (2 of 45 pairs passed the filter)
+  d= 25: x44  (5 of 300 pairs passed the filter)
+  d= 50: x84  (10 of 1,225 pairs passed the filter)
+  d=100: x158  (20 of 4,950 pairs passed the filter)
+  d=150: x216  (30 of 11,175 pairs passed the filter)
+  d=200: x317  (40 of 19,900 pairs passed the filter)
 
 Detection of planted pairs
 
  docs  planted  precision   recall     F1    P@k  filter recall
-   10        2       1.00     0.50   0.67   1.00           1.00
-   25        5       1.00     0.60   0.75   1.00           1.00
-   50       10       1.00     0.30   0.46   1.00           1.00
-  100       20       1.00     0.50   0.67   1.00           1.00
-  150       30       1.00     0.43   0.60   1.00           1.00
-  200       40       1.00     0.47   0.64   1.00           1.00
+   10        2       1.00     1.00   1.00   1.00           1.00
+   25        5       1.00     0.80   0.89   1.00           1.00
+   50       10       1.00     0.80   0.89   1.00           1.00
+  100       20       1.00     0.85   0.92   1.00           1.00
+  150       30       1.00     0.83   0.91   1.00           1.00
+  200       40       1.00     0.88   0.93   1.00           1.00
 
 Log-log slope of time vs length (lengths >= 500; about 1 = linear, about 2 = quadratic)
 
-  naive       1.97
-  rabin_karp  1.02
-  ngram       0.85
-  lcs         2.07
+  naive       1.98
+  rabin_karp  0.98
+  ngram       0.89
+  lcs         2.13

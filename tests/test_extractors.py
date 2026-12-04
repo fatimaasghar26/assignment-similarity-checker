@@ -136,6 +136,45 @@ def test_docx_merged_cell_text_appears_once():
     assert all(word in text for word in ("left", "middle", "right"))
 
 
+def test_docx_table_text_stays_in_document_order():
+    doc = DocxDocument()
+    doc.add_paragraph("Before the table.")
+    doc.add_table(rows=1, cols=1).cell(0, 0).text = "Inside the table."
+    doc.add_paragraph("After the table.")
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    text = extract_docx(buffer.getvalue())
+    assert text.index("Before") < text.index("Inside") < text.index("After")
+
+
+def test_docx_headers_and_footers_are_extracted():
+    """A PDF export of the same file contains them, so DOCX must too."""
+    doc = DocxDocument()
+    doc.sections[0].header.paragraphs[0].text = "Name: Ali  Reg: FA24-BCS-001"
+    doc.sections[0].footer.paragraphs[0].text = "Design and Analysis of Algorithms"
+    doc.add_paragraph("Body text.")
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    text = extract_docx(buffer.getvalue())
+    assert text.index("Name: Ali") < text.index("Body text.") < text.index("Design and Analysis")
+    assert text.count("Body text.") == 1
+
+
+# ---- PDF text clean-up --------------------------------------------------
+
+@pytest.mark.parametrize("raw, expected", [
+    ("an algo-\nrithm that sorts", "an algorithm that sorts"),
+    ("pro-  \n  gramming", "programming"),
+    ("Merge-\nSort stays", "Merge-\nSort stays"),        # capital: a name, not a break
+    ("text\n3\nmore", "text\n\nmore"),                    # page-number line removed
+    ("text\nPage 2 of 10\nmore", "text\n\nmore"),
+    ("O(n log n) in 2024 we", "O(n log n) in 2024 we"),   # numbers inside text kept
+])
+def test_clean_pdf_text(raw, expected):
+    from preprocessing.extractors import clean_pdf_text
+    assert clean_pdf_text(raw) == expected
+
+
 # ---- PDF ----------------------------------------------------------------
 
 def test_pdf_text_layer():

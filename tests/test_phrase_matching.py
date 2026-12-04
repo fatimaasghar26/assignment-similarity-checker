@@ -71,12 +71,30 @@ def test_matches_are_ordered_by_b_then_a():
 
 def test_score_known_example():
     # Windows of A (k=2): "a b" "b c" "c d" -> 3;  of B: "b c" "c x" -> 2.
-    # Matched: A has 1 ("b c"), B has 1 ("b c") -> (1 + 1) / 5.
+    # Matched: A has 1 ("b c"), B has 1 ("b c").
+    # containment = max(1/3, 1/2) = 0.5;  resemblance = (1 + 1) / 5 = 0.4.
     result = rabin_karp_similarity(words("a b c d"), words("b c x"), 2)
     assert result.matches == [(1, 0)]
     assert (result.matched_windows_a, result.matched_windows_b) == (1, 1)
     assert result.total_windows == 5
-    assert result.score == pytest.approx(0.4)
+    assert result.score == pytest.approx(0.5)
+    assert result.resemblance == pytest.approx(0.4)
+
+
+def test_short_answer_copied_from_long_source_scores_one():
+    """The real-data flaw: a short answer copied whole from a long source."""
+    source = [f"w{i}" for i in range(60)]
+    answer = source[20:30]
+    result = rabin_karp_similarity(source, answer, 3)
+    assert result.score == 1.0
+    assert result.resemblance < 0.5
+
+
+def test_min_windows_guard_for_tiny_documents():
+    long_doc = words("the merge step takes linear time so merge sort is fast overall")
+    tiny = words("merge step takes")
+    assert rabin_karp_similarity(long_doc, tiny, 3).score == 1.0
+    assert rabin_karp_similarity(long_doc, tiny, 3, min_windows=10).score == pytest.approx(0.1)
 
 
 def test_identical_documents_score_one():

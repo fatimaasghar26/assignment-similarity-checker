@@ -215,6 +215,13 @@ main { max-width: 1200px; margin: 0 auto; padding: 20px 16px 48px; }
   margin-top: 16px; color: var(--muted); font-size: .875rem;
 }
 .file-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.file-list:empty { display: none; }
+.template-box { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.template-box label { font-weight: 600; font-size: .9rem; }
+.template-box .optional { font-weight: 400; color: var(--muted); }
+.template-box input[type="file"] { margin-top: 6px; max-width: 100%; font: inherit; font-size: .85rem; color: var(--muted); }
+.file-item.too-big { border-color: var(--high); }
+.file-item.too-big .file-size { color: var(--high); font-weight: 600; }
 .file-item {
   display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 10px;
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);

@@ -9,15 +9,51 @@ from algorithms.hashing import encode_tokens, rolling_window_hashes
 from algorithms.ngram import (
     build_fingerprint,
     build_fingerprints,
+    containment_similarity,
     intersection_size,
     jaccard_filter,
     jaccard_similarity,
+    ngram_filter,
     ngram_similarity,
 )
 
 
 def words(text):
     return text.split()
+
+
+# ---- containment -----------------------------------------------------------
+
+@pytest.mark.parametrize("a, b, expected", [
+    ({1, 2, 3}, {2, 3, 4}, 2 / 3),
+    ({1, 2}, {1, 2, 3, 4, 5, 6}, 1.0),          # small set fully inside a big one
+    ({1, 2}, {3, 4}, 0.0),
+    (set(), {1, 2}, 0.0),
+    (set(), set(), 0.0),
+])
+def test_containment_known_values(a, b, expected):
+    assert containment_similarity(a, b) == pytest.approx(expected)
+    assert containment_similarity(b, a) == pytest.approx(expected)
+
+
+def test_containment_min_size_guards_tiny_documents():
+    assert containment_similarity({1, 2}, set(range(100))) == 1.0
+    assert containment_similarity({1, 2}, set(range(100)), min_size=10) == pytest.approx(0.2)
+
+
+def test_short_copy_from_long_source():
+    """Jaccard calls this 'not similar'; containment calls it a full copy."""
+    source = build_fingerprint(words("a b c d e f g h i j k l m n o p q r s t"), 3)
+    answer = build_fingerprint(words("e f g h i j"), 3)
+    assert jaccard_similarity(source, answer) < 0.25
+    assert containment_similarity(source, answer) == 1.0
+
+
+def test_ngram_filter_keeps_short_copies_jaccard_drops():
+    source = build_fingerprint(words(" ".join(f"w{i}" for i in range(200))), 3)
+    answer = build_fingerprint(words(" ".join(f"w{i}" for i in range(50, 60))), 3)
+    assert jaccard_filter([source, answer], 0.05).candidates == []
+    assert len(ngram_filter([source, answer], 0.05).candidates) == 1
 
 
 def exact_jaccard(a, b, n):

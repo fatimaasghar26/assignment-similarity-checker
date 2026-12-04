@@ -42,7 +42,7 @@
               <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
             </span>
             <span class="dropzone-title"><span class="only-pointer">Drag and drop files here, or </span><span class="link-like">browse</span></span>
-            <span class="dropzone-hint" id="dropzone-hint">TXT, DOCX or PDF · at least 2 files · up to 50 MB in total</span>
+            <span class="dropzone-hint" id="dropzone-hint">TXT, DOCX or PDF · at least 2 files</span>
           </label>
 
           <div id="rejected" class="notice warn" role="status" hidden></div>
@@ -52,6 +52,18 @@
             <button type="button" class="btn ghost small" id="clear-files">Clear all</button>
           </div>
           <ul id="file-list" class="file-list" aria-label="Selected files"></ul>
+
+          <div class="template-box">
+            <div class="field-row">
+              <label for="template-input">Assignment question or template <span class="optional">(optional)</span></label>
+              <button type="button" class="btn ghost small" id="clear-templates" hidden>Remove</button>
+            </div>
+            <input id="template-input" type="file" multiple
+                   accept=".txt,.docx,.pdf,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+            <ul id="template-list" class="file-list" aria-label="Template files"></ul>
+            <p class="help">Text from these files is ignored, so a question every student pasted does not make their answers look alike.
+              To check against a known source (a website or textbook page), add it as one more submission instead.</p>
+          </div>
         </div>
 
         <aside class="card settings-card" aria-labelledby="settings-title">
@@ -66,7 +78,7 @@
               <output for="ngram_size" id="ngram_size-out">3 words</output>
             </div>
             <input type="range" id="ngram_size" name="ngram_size" min="1" max="6" step="1" value="3">
-            <p class="help">Phrase length used by the fast Jaccard filter.</p>
+            <p class="help">Phrase length used by the fast n-gram filter.</p>
           </div>
 
           <div class="field">
@@ -107,7 +119,7 @@
             </div>
             <div class="weight">
               <div class="field-row">
-                <label for="w_jaccard"><i class="dot dot-j"></i>Jaccard (n-gram overlap)</label>
+                <label for="w_jaccard"><i class="dot dot-j"></i>N-gram overlap</label>
                 <output for="w_jaccard" id="w_jaccard-out">25%</output>
               </div>
               <input type="range" id="w_jaccard" name="w_jaccard" min="0" max="100" step="5" value="25">
@@ -139,6 +151,12 @@
               <input type="checkbox" id="remove_stopwords" name="remove_stopwords" checked>
               Ignore common words (the, and, of…)
             </label>
+            <label class="check">
+              <input type="checkbox" id="ignore_common_text" name="ignore_common_text" checked>
+              Ignore text that 80% or more of the submissions share
+            </label>
+            <p class="help">Removes pasted questions, headers and templates automatically (needs 5 or more files).
+              Turn it off if most of the class may have copied the same source.</p>
           </details>
         </aside>
 
@@ -187,7 +205,7 @@
               <th scope="col" class="col-final">Final score</th>
               <th scope="col" class="col-sub" title="Longest Common Subsequence">LCS</th>
               <th scope="col" class="col-sub">Rabin-Karp</th>
-              <th scope="col" class="col-sub">Jaccard</th>
+              <th scope="col" class="col-sub">N-gram</th>
               <th scope="col" class="col-action"><span class="visually-hidden">Actions</span></th>
             </tr>
           </thead>

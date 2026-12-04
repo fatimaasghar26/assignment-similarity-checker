@@ -8,6 +8,7 @@ PyPDF2, with the same PdfReader API.)
 from __future__ import annotations
 
 import io
+import re
 from typing import Any
 
 SUPPORTED_EXTENSIONS = ("txt", "docx", "pdf")
@@ -55,10 +56,48 @@ def extract_txt(data: bytes) -> str:
         return data.decode("latin-1")
 
 
-def extract_docx(data: bytes) -> str:
-    """Join the text of all paragraphs, then all table cells, with newlines.
+def _paragraph_texts(root: Any) -> list[str]:
+    """Text of every paragraph under an XML element, in document order.
 
-    Table text is included because students often put answers in tables.
+    Reads the XML directly rather than python-docx's paragraphs/tables lists,
+    so that text inside tables stays where it appears (not moved to the end),
+    text boxes are included, and a merged table cell, which exists once in
+    the XML, is read once. A paragraph inside a text box is also inside an
+    outer paragraph; each run of text is given to its NEAREST paragraph, so
+    nothing is read twice.
+
+    Time:  O(B).
+    """
+    from docx.oxml.ns import qn
+
+    p_tag, t_tag, tab_tag, br_tag = qn("w:p"), qn("w:t"), qn("w:tab"), qn("w:br")
+    texts: dict[int, list[str]] = {}
+    order: list[Any] = []                          # keeps the elements alive
+    for node in root.iter(t_tag, tab_tag, br_tag):
+        para = node.getparent()
+        while para is not None and para.tag != p_tag:
+            para = para.getparent()
+        if para is None:
+            continue
+        key = id(para)
+        if key not in texts:
+            texts[key] = []
+            order.append(para)
+        if node.tag == t_tag:
+            texts[key].append(node.text or "")
+        else:
+            texts[key].append("\t" if node.tag == tab_tag else "\n")
+    return ["".join(texts[id(p)]) for p in order]
+
+
+def extract_docx(data: bytes) -> str:
+    """All text of a .docx: headers, body (with tables and text boxes in
+    place), footers.
+
+    Headers and footers are included because a PDF exported from the same
+    file contains them too; leaving them out made the same submission score
+    differently as DOCX and as PDF. Text repeated in every student's header
+    (course name, "Assignment 1") is removed later as shared text.
 
     Args:
         data: Raw file bytes.
@@ -79,21 +118,18 @@ def extract_docx(data: bytes) -> str:
     except Exception as exc:  # python-docx raises several unrelated types
         raise ExtractionError(f"Not a valid .docx file: {exc}") from exc
 
-    parts = [paragraph.text for paragraph in doc.paragraphs]
-    for table in doc.tables:
-        for row in table.rows:
-            # python-docx returns a merged cell once for every grid column it
-            # spans; without this check its text would be counted 2-3 times
-            # and inflate the similarity of any two files sharing that table.
-            # The list keeps the XML elements alive, so lxml hands back the
-            # same proxy object for a merged cell and `is` recognises it.
-            seen: list[Any] = []
-            for cell in row.cells:
-                if any(cell._tc is element for element in seen):
-                    continue
-                seen.append(cell._tc)
-                parts.append(cell.text)
-    return "\n".join(parts)
+    headers: list[str] = []
+    footers: list[str] = []
+    for section in doc.sections:
+        for part, out in ((section.header, headers), (section.first_page_header, headers),
+                          (section.footer, footers), (section.first_page_footer, footers)):
+            if part.is_linked_to_previous:
+                continue
+            for text in _paragraph_texts(part._element):
+                if text.strip() and text not in out:
+                    out.append(text)
+    body = _paragraph_texts(doc.element.body)
+    return "\n".join(headers + body + footers)
 
 
 def extract_pdf(data: bytes) -> str:
@@ -127,7 +163,31 @@ def extract_pdf(data: bytes) -> str:
         raise
     except (PdfReadError, ValueError, KeyError, TypeError, OSError) as exc:
         raise ExtractionError(f"Not a valid PDF file: {exc}") from exc
-    return "\n".join(pages)
+    return clean_pdf_text("\n".join(pages))
+
+
+# A word split across lines by hyphenation: "algo-\nrithm". Only joined when
+# the next line continues in lower case, so "Merge-\nSort" style names and
+# list dashes are left alone.
+_HYPHEN_BREAK = re.compile(r"(\w)-[ \t]*\r?\n[ \t]*(?=[a-z])")
+# A line that is only a page number: "3", "Page 3", "Page 3 of 10", "3/10", "- 3 -".
+_PAGE_NUMBER_LINE = re.compile(r"(?im)^[ \t\-–]*(page[ \t]*)?\d{1,4}([ \t]*(of|/)[ \t]*\d{1,4})?[ \t\-–]*$")
+
+
+def clean_pdf_text(text: str) -> str:
+    """Undo two PDF layout artifacts before comparison.
+
+    - Hyphenation: Word's automatic hyphenation splits words at line ends.
+      Extracted as "algo-\\nrithms", that became two meaningless words, so a
+      PDF matched its own DOCX worse than it should. Rejoined here.
+      (A real compound split at a line end, "object-\\noriented", is joined
+      too; it then counts as one word, a small and rare loss.)
+    - Page-number lines ("3", "Page 3 of 10") are removed.
+
+    Time:  O(L).
+    """
+    text = _HYPHEN_BREAK.sub(r"\1", text)
+    return _PAGE_NUMBER_LINE.sub("", text)
 
 
 def extract_text(filename: str, data: bytes) -> str:
