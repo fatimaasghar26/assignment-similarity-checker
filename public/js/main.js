@@ -542,7 +542,43 @@ function wireDropzone() {
   });
 }
 
+// ---- light / dark theme -------------------------------------------------------
+// The inline script in index.html sets data-theme before the page is drawn.
+// Until the user clicks the button the site follows the system setting; after
+// that their choice is saved in localStorage and kept on every visit.
+
+const THEME_KEY = "similarity-checker:theme";
+const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+
+function savedTheme() {
+  try {
+    const theme = localStorage.getItem(THEME_KEY);
+    return theme === "light" || theme === "dark" ? theme : null;
+  } catch { return null; }
+}
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  const label = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
+  const button = $("theme-toggle");
+  button.setAttribute("aria-label", label);
+  button.title = label;
+}
+
+function wireThemeToggle() {
+  applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
+  $("theme-toggle").addEventListener("click", () => {
+    const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* not saved, still applied */ }
+    applyTheme(next);
+  });
+  systemDark.addEventListener("change", (e) => {
+    if (!savedTheme()) applyTheme(e.matches ? "dark" : "light");
+  });
+}
+
 function init() {
+  wireThemeToggle();
   wireDropzone();
   $("clear-files").addEventListener("click", () => { state.files = []; refreshFiles(); });
   $("template-input").addEventListener("change", (e) => setTemplates(e.target.files));

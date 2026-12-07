@@ -3,6 +3,7 @@
    ========================================================================= */
 
 :root {
+  color-scheme: light;
   /* Palette: mauve #896c6c, pink #e5beb5, cream #eee6ca, pale #f5fae1 */
   --bg: #f5fae1;
   --surface: #fffef8;
@@ -38,35 +39,36 @@
   --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1d1717;
-    --surface: #262020;
-    --surface-2: #2f2727;
-    --text: #f5fae1;
-    --muted: #c9b8b3;
-    --border: #3d3333;
-    --accent: #e5beb5;
-    --accent-hover: #eed0c8;
-    --accent-soft: #3e2f2f;
-    --on-accent: #2e2222;
-    --focus: #e5beb5;
+/* Dark theme: set by the inline script in index.html (saved choice, or the
+   system setting until the user picks one) and by the theme button. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1d1717;
+  --surface: #262020;
+  --surface-2: #2f2727;
+  --text: #f5fae1;
+  --muted: #c9b8b3;
+  --border: #3d3333;
+  --accent: #e5beb5;
+  --accent-hover: #eed0c8;
+  --accent-soft: #3e2f2f;
+  --on-accent: #2e2222;
+  --focus: #e5beb5;
 
-    --high: #ff7a6e;
-    --high-soft: #3b1e1c;
-    --medium: #ffaa5c;
-    --medium-soft: #3a2a18;
-    --low: #5cc97b;
-    --low-soft: #17301f;
+  --high: #ff7a6e;
+  --high-soft: #3b1e1c;
+  --medium: #ffaa5c;
+  --medium-soft: #3a2a18;
+  --low: #5cc97b;
+  --low-soft: #17301f;
 
-    --c-lcs: #e5beb5;
-    --c-rk: #eee6ca;
+  --c-lcs: #e5beb5;
+  --c-rk: #eee6ca;
 
-    --m0: #6b5400; --m1: #0f5675; --m2: #2c6420; --m3: #7a2846;
-    --m4: #47368a; --m5: #7f4512; --m6: #0f6458; --m7: #672c78;
+  --m0: #6b5400; --m1: #0f5675; --m2: #2c6420; --m3: #7a2846;
+  --m4: #47368a; --m5: #7f4512; --m6: #0f6458; --m7: #672c78;
 
-    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 16px rgba(0, 0, 0, .25);
-  }
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 16px rgba(0, 0, 0, .25);
 }
 
 /* ---- base ---------------------------------------------------------------- */
@@ -134,9 +136,32 @@ svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2
 .step.active span { background: var(--accent); color: var(--on-accent); }
 .step.disabled { opacity: .45; pointer-events: none; }
 
+.topbar-actions { display: flex; align-items: center; gap: 8px; }
+.theme-toggle {
+  display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0;
+  border: 1px solid var(--border); border-radius: 50%; background: var(--surface);
+  color: var(--text); cursor: pointer;
+}
+.theme-toggle:hover { background: var(--accent-soft); color: var(--accent); }
+.theme-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.theme-toggle svg {
+  width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+/* Show the mode the button switches to: a moon in light mode, a sun in dark mode. */
+.theme-toggle .icon-sun { display: none; }
+:root[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
+:root[data-theme="dark"] .theme-toggle .icon-moon { display: none; }
+
 @media (max-width: 560px) {
   .brand-text { display: none; }
   .step { padding: 6px 8px; }
+}
+/* Phones: only the step numbers, so the theme button always fits. The words
+   stay in the page (font-size 0), so screen readers still read them. */
+@media (max-width: 480px) {
+  .step { font-size: 0; gap: 0; padding: 4px; }
+  .step span { font-size: .75rem; width: 24px; height: 24px; }
 }
 
 /* ---- layout ---------------------------------------------------------------- */
