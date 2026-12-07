@@ -9,7 +9,7 @@ Example pair:
   "rank": 1,
   "doc_a": {"id": 0, "name": "ali.docx"},
   "doc_b": {"id": 3, "name": "sara.pdf"},
-  "scores": {"jaccard": 0.41, "rabin_karp": 0.62, "lcs": 0.74, "final": 0.6203},
+  "scores": {"rabin_karp": 0.62, "lcs": 0.74, "final": 0.692},
   "filtered": false,
   "suspicious": true,
   "matches": [{"a": [120, 245], "b": [88, 213], "words": 17}, ...]
@@ -22,7 +22,7 @@ from dataclasses import asdict
 from typing import Any
 
 from algorithms.lcs import alignment_to_spans
-from models import AnalysisResult, AnalysisSettings, Document, MatchSpan, PairResult
+from models import AnalysisResult, AnalysisSettings, CopyGroup, Document, MatchSpan, PairResult
 
 DECIMALS = 4
 LCS_MIN_RUN = 3   # shortest LCS run (in words) worth highlighting in the detail view
@@ -78,7 +78,7 @@ def pair_to_dict(result: PairResult, documents: list[Document],
                  rank: int) -> dict[str, Any]:
     """JSON-ready summary of one ranked pair.
 
-    lcs and rabin_karp are null for pairs skipped by the filter.
+    lcs is null for pairs skipped by the Rabin-Karp filter.
 
     Time:  O(s), s = number of matched passages.
     """
@@ -88,11 +88,25 @@ def pair_to_dict(result: PairResult, documents: list[Document],
         "rank": rank,
         "doc_a": {"id": doc_a.doc_id, "name": doc_a.filename},
         "doc_b": {"id": doc_b.doc_id, "name": doc_b.filename},
-        "scores": {"jaccard": _round(s.jaccard), "rabin_karp": _round(s.rabin_karp),
-                   "lcs": _round(s.lcs), "final": _round(s.combined)},
+        "scores": {"rabin_karp": _round(s.rabin_karp), "lcs": _round(s.lcs),
+                   "final": _round(s.combined)},
         "filtered": result.filtered,
         "suspicious": result.suspicious,
         "matches": [match_to_dict(span, doc_a, doc_b) for span in result.matches],
+    }
+
+
+def group_to_dict(group: CopyGroup, documents: list[Document], number: int) -> dict[str, Any]:
+    """One copy group: its members (id and name), size, links and best score.
+
+    Time:  O(size of the group).
+    """
+    return {
+        "group": number,
+        "members": [{"id": i, "name": documents[i].filename} for i in group.members],
+        "size": group.size,
+        "links": group.links,
+        "max_score": _round(group.max_score),
     }
 
 
@@ -102,22 +116,24 @@ def settings_to_dict(settings: AnalysisSettings) -> dict[str, Any]:
 
 
 def analysis_to_dict(analysis: AnalysisResult) -> dict[str, Any]:
-    """The whole run: settings, documents, ranked pairs, stats, and the
-    shared-text n-grams that were ignored.
+    """The whole run: settings, documents, ranked pairs, copy groups, stats,
+    and the shared-text phrases that were ignored.
 
-    ignored_ngrams are decimal strings: the hashes go up to 2^61, more than a
+    ignored_phrases are decimal strings: the hashes go up to 2^61, more than a
     JavaScript number holds exactly, and the pair view must send them back
     unchanged.
 
-    Time:  O(k + total matched passages + ignored n-grams).
+    Time:  O(k + d + total matched passages + ignored phrases).
     """
     return {
         "settings": settings_to_dict(analysis.settings),
         "documents": [document_to_dict(doc) for doc in analysis.documents],
         "pairs": [pair_to_dict(result, analysis.documents, rank)
                   for rank, result in enumerate(analysis.pairs, start=1)],
+        "groups": [group_to_dict(g, analysis.documents, n)
+                   for n, g in enumerate(analysis.groups, start=1)],
         "stats": dict(analysis.stats),
-        "ignored_ngrams": [str(h) for h in sorted(analysis.ignored_ngrams)],
+        "ignored_phrases": [str(h) for h in sorted(analysis.ignored_phrases)],
     }
 
 
@@ -193,8 +209,7 @@ def pair_detail_to_dict(detail: Any, doc_a: Document, doc_b: Document) -> dict[s
                   "segments": build_segments(doc_a.raw_text, a_ranges)},
         "doc_b": {**document_to_dict(doc_b), "text": doc_b.raw_text,
                   "segments": build_segments(doc_b.raw_text, b_ranges)},
-        "scores": {"jaccard": _round(detail.result.scores.jaccard),
-                   "rabin_karp": _round(detail.result.scores.rabin_karp),
+        "scores": {"rabin_karp": _round(detail.result.scores.rabin_karp),
                    "lcs": _round(detail.result.scores.lcs),
                    "final": _round(detail.result.scores.combined)},
         "matches": [match_to_dict(s, doc_a, doc_b) for s in spans],

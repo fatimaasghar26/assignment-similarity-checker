@@ -23,7 +23,10 @@ class Document:
             so token-level matches can be mapped back to the original text.
         codes: codes[i] = integer hash of tokens[i] (comparing ints is cheaper
             than comparing strings, and rolling hashes need numbers).
-        fingerprint: Set of hashed word n-grams, used for Jaccard similarity.
+        windows: windows[i] = rolling hash of the phrase tokens[i : i+w]
+            (w = phrase length), computed once per document.
+        window_set: set(windows), the Rabin-Karp lookup table for this
+            document, so each pair only needs O(1) membership tests.
     """
 
     doc_id: int
@@ -32,7 +35,8 @@ class Document:
     tokens: list[str] = field(default_factory=list)
     offsets: list[tuple[int, int]] = field(default_factory=list)
     codes: list[int] = field(default_factory=list)
-    fingerprint: set[int] = field(default_factory=set)
+    windows: list[int] = field(default_factory=list)
+    window_set: set[int] = field(default_factory=set)
 
     @property
     def length(self) -> int:
@@ -85,15 +89,13 @@ class PhraseMatchResult:
 class PairScores:
     """Individual and combined similarity scores, each in [0, 1].
 
-    All three are containment scores: how much of the shorter document is
-    found in the other. `jaccard` keeps its name for API compatibility but
-    holds the n-gram containment |A ∩ B| / min(|A|, |B|), not Jaccard.
-    lcs and rabin_karp are None when the pair was dropped by the n-gram filter.
+    Both are containment scores: how much of the shorter document is found
+    in the other. Every pair gets a Rabin-Karp score; lcs is None when the
+    pair's Rabin-Karp score was below the filter threshold, so LCS was skipped.
     """
 
-    jaccard: float
+    rabin_karp: float
     lcs: float | None = None
-    rabin_karp: float | None = None
     combined: float = 0.0
 
 
@@ -104,7 +106,7 @@ class PairResult:
     a_id: int
     b_id: int
     scores: PairScores
-    filtered: bool = False      # True if skipped by the Jaccard pre-filter
+    filtered: bool = False      # True if LCS was skipped (Rabin-Karp below the filter threshold)
     suspicious: bool = False    # True if combined >= suspicious threshold
     matches: list[MatchSpan] = field(default_factory=list)
 
@@ -113,15 +115,33 @@ class PairResult:
 class AnalysisSettings:
     """User-adjustable settings for one analysis run."""
 
-    ngram_size: int = config.NGRAM_SIZE
     phrase_length: int = config.PHRASE_LENGTH
     filter_threshold: float = config.FILTER_THRESHOLD
     suspicious_threshold: float = config.SUSPICIOUS_THRESHOLD
     weights: dict[str, float] = field(default_factory=lambda: dict(config.WEIGHTS))
-    ranking_method: str = config.RANKING_METHOD
     remove_stopwords: bool = config.REMOVE_STOPWORDS
     top: int | None = None      # return only the top results (None = all pairs)
     ignore_common_text: bool = config.IGNORE_COMMON_TEXT   # drop text most submissions share
+
+
+@dataclass
+class CopyGroup:
+    """Students connected by suspicious pairs (one Union-Find component).
+
+    Attributes:
+        members: Document ids in the group, in increasing order (size >= 2).
+        links: Number of suspicious pairs inside the group.
+        max_score: Highest final score among those pairs.
+    """
+
+    members: list[int]
+    links: int
+    max_score: float
+
+    @property
+    def size(self) -> int:
+        """Number of documents in the group."""
+        return len(self.members)
 
 
 @dataclass
@@ -133,7 +153,8 @@ class AnalysisResult:
         pairs: Pair results ranked from most to least suspicious.
         settings: Settings used for the run.
         stats: Counts and per-stage timings in milliseconds.
-        ignored_ngrams: Hashes of the shared-text n-grams removed from every
+        groups: Copy groups found with Union-Find, largest first.
+        ignored_phrases: Hashes of the shared-text phrases removed from every
             document (template files + text most submissions share).
     """
 
@@ -141,4 +162,5 @@ class AnalysisResult:
     pairs: list[PairResult]
     settings: AnalysisSettings
     stats: dict[str, float] = field(default_factory=dict)
-    ignored_ngrams: set[int] = field(default_factory=set)
+    groups: list[CopyGroup] = field(default_factory=list)
+    ignored_phrases: set[int] = field(default_factory=set)

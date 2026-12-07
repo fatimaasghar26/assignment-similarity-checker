@@ -136,7 +136,6 @@ function setButtonLoading(button, loading, label) {
 /** The four summary cards above the table. */
 function renderStats(container, data) {
   const s = data.stats;
-  const filteredShare = s.pairs ? Math.round((s.filtered / s.pairs) * 100) : 0;
   const card = (value, label, extraClass = "") =>
     el("div", { class: `card stat ${extraClass}` },
       el("div", { class: "stat-value", text: value }),
@@ -145,7 +144,41 @@ function renderStats(container, data) {
     card(num(s.documents), "submissions"),
     card(num(s.pairs), "pairs compared"),
     card(num(s.suspicious), "flagged as suspicious", s.suspicious ? "alert" : ""),
-    card(`${filteredShare}%`, "skipped by n-gram filter"));
+    card(num(s.groups ?? 0), s.groups === 1 ? "copy group" : "copy groups", s.groups ? "alert" : ""));
+}
+
+/**
+ * Copy groups (Union-Find components) as clickable cards.
+ * @param {HTMLElement} container
+ * @param {HTMLElement} summary - Short text next to the heading.
+ * @param {Object[]} groups - {group, members: [{id, name}], size, links, max_score}
+ * @param {(Object|null)} selected - The group the table is limited to.
+ * @param {function(Object): void} onSelect
+ */
+function renderGroups(container, summary, groups, selected, onSelect) {
+  summary.textContent = groups.length
+    ? `${groups.length} group${groups.length === 1 ? "" : "s"} · ` +
+      `${groups.reduce((n, g) => n + g.size, 0)} students involved`
+    : "";
+  if (!groups.length) {
+    container.replaceChildren(el("p", { class: "muted",
+      text: "No copy groups: no pair reached the suspicious threshold." }));
+    return;
+  }
+  container.replaceChildren(...groups.map((g) => {
+    const active = selected && selected.group === g.group;
+    return el("button", {
+      type: "button", class: `group${active ? " active" : ""}`,
+      "aria-pressed": String(Boolean(active)),
+      onclick: () => onSelect(g),
+    },
+      el("div", { class: "group-head" },
+        el("b", { text: `Group ${g.group}` }),
+        el("span", { class: "muted",
+          text: `${g.size} students · ${g.links} suspicious pair${g.links === 1 ? "" : "s"} · highest ${pct(g.max_score)}` })),
+      el("div", { class: "group-members" },
+        ...g.members.map((m) => el("span", { class: "member", text: m.name }))));
+  }));
 }
 
 /** Colour legend for the final score. */
@@ -165,7 +198,7 @@ function renderLegend(container, threshold) {
 function renderPairRow(pair, threshold, onView) {
   const s = pair.scores;
   const level = scoreLevel(s.final, threshold);
-  const skippedTitle = "Skipped: below the n-gram filter threshold";
+  const skippedTitle = "LCS skipped: Rabin-Karp score below the filter threshold";
   const sub = (label, value) => el("td", {
     class: "col-sub", dataset: { label },
     title: value === null ? skippedTitle : null,
@@ -187,7 +220,6 @@ function renderPairRow(pair, threshold, onView) {
           el("i", { class: level, style: `width:${Math.max(2, s.final * 100)}%` })))),
     sub("LCS", s.lcs),
     sub("Rabin-Karp", s.rabin_karp),
-    sub("N-gram", s.jaccard),
     el("td", { class: "col-action" },
       el("button", {
         type: "button", class: "btn secondary small",
@@ -205,8 +237,7 @@ function renderScoreChips(container, scores, threshold) {
   container.replaceChildren(
     chip("Final", scores.final, `final ${scoreLevel(scores.final, threshold)}`),
     chip("LCS", scores.lcs),
-    chip("Rabin-Karp", scores.rabin_karp),
-    chip("N-gram", scores.jaccard));
+    chip("Rabin-Karp", scores.rabin_karp));
 }
 
 /**

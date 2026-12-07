@@ -17,7 +17,7 @@ Versions:
     hirschberg_alignment  divide & conquer,  O(m*n) time, O(m + n) space
 
 Guards for long documents (see lcs_for_pair):
-    1. Time: LCS runs only on pairs that passed the n-gram Jaccard filter.
+    1. Time: LCS runs only on pairs whose Rabin-Karp score passed the filter.
     2. Memory: the full table is built only if (m+1)*(n+1) <= max_cells;
        larger pairs use Hirschberg, which gives an alignment of the same
        length in linear space.
@@ -340,7 +340,7 @@ def lcs_for_pair(a: Sequence[Hashable], b: Sequence[Hashable], passed_filter: bo
                  max_cells: int = config.LCS_MAX_TABLE_CELLS) -> LCSResult | None:
     """The pipeline's entry point: apply both guards, then run the right version.
 
-    - Pair failed the n-gram filter     -> None, no LCS work at all.
+    - Pair failed the Rabin-Karp filter -> None, no LCS work at all.
     - Ranking (need_alignment=False)     -> two-row length only.
     - Detail view (need_alignment=True)  -> lcs_alignment (table or Hirschberg).
 

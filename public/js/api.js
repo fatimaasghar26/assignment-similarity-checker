@@ -189,7 +189,7 @@ async function postJson(path, body) {
  * @param {{name: string, text: string}[]} documents
  * @param {{name: string, text: string}[]} templates - question / starter texts to ignore
  * @param {Object<string, string>} settings - Form field name -> value.
- * @returns {Promise<Object>} {run_id, settings, documents, pairs, stats, ignored_ngrams}
+ * @returns {Promise<Object>} {run_id, settings, documents, pairs, groups, stats, ignored_phrases}
  */
 function analyzeTexts(documents, templates, settings) {
   return postJson("/api/analyze", { documents, templates, settings });
@@ -222,10 +222,10 @@ function fetchPairDetail(runId, aId, bId) {
  * @param {{name: string, text: string}} docA
  * @param {{name: string, text: string}} docB
  * @param {Object} settings - The settings the analysis used.
- * @param {string[]} ignoredNgrams - The analysis's ignored_ngrams, so shared
+ * @param {string[]} ignoredPhrases - The analysis's ignored_phrases, so shared
  *   text is removed exactly as in the ranking.
  * @returns {Promise<Object>} same shape as fetchPairDetail
  */
-function postPairDetail(docA, docB, settings, ignoredNgrams) {
-  return postJson("/api/pair", { a: docA, b: docB, settings, ignored_ngrams: ignoredNgrams || [] });
+function postPairDetail(docA, docB, settings, ignoredPhrases) {
+  return postJson("/api/pair", { a: docA, b: docB, settings, ignored_phrases: ignoredPhrases || [] });
 }

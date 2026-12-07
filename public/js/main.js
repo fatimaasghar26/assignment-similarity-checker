@@ -22,6 +22,7 @@ const state = {
   analyzedSettings: null,
   visibleRows: PAGE_SIZE,
   compareToken: 0,                 // ignores responses of outdated pair requests
+  group: null,                     // copy group the results table is limited to
 };
 
 // ---- small storage wrapper (may be blocked in private mode) -----------------
@@ -54,7 +55,7 @@ function clearRun() {
 // Settings
 // =============================================================================
 
-const WEIGHT_FIELDS = ["w_lcs", "w_rabin_karp", "w_jaccard"];
+const WEIGHT_FIELDS = ["w_lcs", "w_rabin_karp"];
 
 /** Weights as fractions that sum to 1 (all zero -> null). */
 function normalisedWeights() {
@@ -66,7 +67,6 @@ function normalisedWeights() {
 /** Refresh every slider's printed value and the weight bar. */
 function updateSettingOutputs() {
   const words = (v) => `${v} ${Number(v) === 1 ? "word" : "words"}`;
-  $("ngram_size-out").textContent = words($("ngram_size").value);
   $("phrase_length-out").textContent = words($("phrase_length").value);
   $("filter_threshold-out").textContent = pct(Number($("filter_threshold").value));
   $("suspicious_threshold-out").textContent = pct(Number($("suspicious_threshold").value));
@@ -86,17 +86,14 @@ function updateSettingOutputs() {
  * @returns {Object<string, string>}
  */
 function readSettings() {
-  const weights = normalisedWeights() || [0, 0, 0];
+  const weights = normalisedWeights() || [0, 0];
   return {
-    ngram_size: $("ngram_size").value,
     phrase_length: $("phrase_length").value,
     filter_threshold: $("filter_threshold").value,
     suspicious_threshold: $("suspicious_threshold").value,
     w_lcs: weights[0].toFixed(4),
     w_rabin_karp: weights[1].toFixed(4),
-    w_jaccard: weights[2].toFixed(4),
     top_k: $("top_k").value.trim(),
-    ranking_method: $("ranking_method").value,
     remove_stopwords: $("remove_stopwords").checked ? "true" : "false",
     ignore_common_text: $("ignore_common_text").checked ? "true" : "false",
   };
@@ -104,15 +101,12 @@ function readSettings() {
 
 /** Put default settings into the form. */
 function applySettings(s) {
-  $("ngram_size").value = s.ngram_size;
   $("phrase_length").value = s.phrase_length;
   $("filter_threshold").value = s.filter_threshold;
   $("suspicious_threshold").value = s.suspicious_threshold;
   $("w_lcs").value = Math.round(s.weights.lcs * 100);
   $("w_rabin_karp").value = Math.round(s.weights.rabin_karp * 100);
-  $("w_jaccard").value = Math.round(s.weights.jaccard * 100);
   $("top_k").value = s.top ?? "";
-  $("ranking_method").value = s.ranking_method;
   $("remove_stopwords").checked = s.remove_stopwords;
   $("ignore_common_text").checked = s.ignore_common_text !== false;
   updateSettingOutputs();
@@ -264,6 +258,7 @@ async function handleSubmit(event) {
 function setAnalysis(data) {
   state.analysis = data;
   state.visibleRows = PAGE_SIZE;
+  state.group = null;
   saveRun(data);
   $("search").value = "";
   renderResults();
@@ -276,8 +271,10 @@ function setAnalysis(data) {
 function filteredPairs() {
   const query = $("search").value.trim().toLowerCase();
   const showFiltered = $("show-filtered").checked;
+  const members = state.group ? new Set(state.group.members.map((m) => m.id)) : null;
   return state.analysis.pairs.filter((p) =>
     (showFiltered || !p.filtered) &&
+    (!members || (members.has(p.doc_a.id) && members.has(p.doc_b.id))) &&
     (!query || p.doc_a.name.toLowerCase().includes(query) || p.doc_b.name.toLowerCase().includes(query)));
 }
 
@@ -285,16 +282,26 @@ function renderResults() {
   const data = state.analysis;
   if (!data) return;
   const s = data.settings;
-  const method = s.ranking_method === "heap" ? "max-heap" : "Merge Sort";
   const ms = data.stats.total_ms;
+  const skipped = data.stats.pairs ? Math.round((data.stats.filtered / data.stats.pairs) * 100) : 0;
   const duration = ms < 1000 ? `${Math.max(1, Math.round(ms))} ms` : `${(ms / 1000).toFixed(1)} s`;
   $("results-lead").textContent =
     `${num(data.stats.documents)} submissions · ${num(data.stats.pairs)} pairs · ` +
-    `analysed in ${duration} · ranked with ${method}` +
+    `analysed in ${duration} · ${skipped}% of pairs skipped LCS · ranked with Merge Sort` +
     (s.top ? ` · top ${s.top} shown` : "");
   renderStats($("stats"), data);
+  renderGroups($("groups"), $("groups-summary"), data.groups || [], state.group, selectGroup);
   renderLegend($("legend"), s.suspicious_threshold);
   renderRows();
+}
+
+/** Show only the pairs inside one copy group (null shows every pair again). */
+function selectGroup(group) {
+  state.group = group && (!state.group || state.group.group !== group.group) ? group : null;
+  state.visibleRows = PAGE_SIZE;
+  renderGroups($("groups"), $("groups-summary"), state.analysis.groups || [], state.group, selectGroup);
+  renderRows();
+  if (state.group) $("results-body").closest(".table-card").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 function renderRows() {
@@ -302,11 +309,16 @@ function renderRows() {
   const shown = pairs.slice(0, state.visibleRows);
   const threshold = state.analysis.settings.suspicious_threshold;
   $("results-body").replaceChildren(...shown.map((p) => renderPairRow(p, threshold, openPair)));
+  $("group-filter").hidden = !state.group;
+  if (state.group) {
+    $("group-filter-label").textContent =
+      `Group ${state.group.group} only (${state.group.size} students)`;
+  }
   $("results-empty").hidden = pairs.length > 0;
   if (!pairs.length) {
     $("results-empty").textContent = $("search").value.trim()
       ? "No pairs match your search."
-      : "Every pair was skipped by the n-gram filter. Tick “Show pairs skipped by the filter” to see them.";
+      : "Every pair skipped LCS. Tick “Show pairs that skipped LCS” to see them.";
   }
   $("results-count").textContent = pairs.length
     ? `Showing ${num(shown.length)} of ${num(pairs.length)} pairs` : "";
@@ -371,7 +383,7 @@ async function loadPairDetail(data, aId, bId) {
   } catch (err) {
     if (err.status !== 404) throw err;
     if (docA && docB) {
-      return postPairDetail(docA, docB, state.analyzedSettings || {}, data.ignored_ngrams);
+      return postPairDetail(docA, docB, state.analyzedSettings || {}, data.ignored_phrases);
     }
     if (!state.analyzedTexts.length) {
       throw new Error("The server no longer has these results, and this browser tab could not " +
@@ -549,6 +561,7 @@ function init() {
   $("search").addEventListener("input", () => { state.visibleRows = PAGE_SIZE; renderRows(); });
   $("show-filtered").addEventListener("change", () => { state.visibleRows = PAGE_SIZE; renderRows(); });
   $("show-more").addEventListener("click", () => { state.visibleRows += PAGE_SIZE; renderRows(); });
+  $("clear-group").addEventListener("click", () => selectGroup(null));
 
   wireHighlightEvents("doc-a-text", "a");
   wireHighlightEvents("doc-b-text", "b");

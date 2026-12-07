@@ -1,6 +1,6 @@
-"""Weighted combination of the three similarity scores.
+"""Weighted combination of the two similarity scores.
 
-final = w_lcs * LCS + w_rk * RabinKarp + w_j * Jaccard,  w_lcs + w_rk + w_j = 1.
+final = w_lcs * LCS + w_rk * RabinKarp,  w_lcs + w_rk = 1.
 Each score is in [0, 1], so the final score is too.
 """
 
@@ -10,15 +10,15 @@ import math
 
 from models import PairScores
 
-WEIGHT_KEYS = ("lcs", "rabin_karp", "jaccard")
+WEIGHT_KEYS = ("lcs", "rabin_karp")
 _TOLERANCE = 1e-6
 
 
 def validate_weights(weights: dict[str, float]) -> dict[str, float]:
-    """Check the weights are exactly lcs, rabin_karp, jaccard, each >= 0, sum = 1.
+    """Check the weights are exactly lcs and rabin_karp, each >= 0, sum = 1.
 
     Args:
-        weights: The three weights.
+        weights: The two weights.
 
     Returns:
         A copy with float values.
@@ -28,7 +28,7 @@ def validate_weights(weights: dict[str, float]) -> dict[str, float]:
             that differs from 1 by more than 1e-6. (normalize_weights can
             rescale user input first.)
 
-    Time:  O(1) (three weights).
+    Time:  O(1) (two weights).
     Space: O(1).
     """
     if set(weights) != set(WEIGHT_KEYS):
@@ -45,7 +45,7 @@ def validate_weights(weights: dict[str, float]) -> dict[str, float]:
 
 
 def normalize_weights(weights: dict[str, float]) -> dict[str, float]:
-    """Rescale non-negative weights so they sum to 1 (e.g. 2, 1, 1 -> 0.5, 0.25, 0.25).
+    """Rescale non-negative weights so they sum to 1 (e.g. 3, 2 -> 0.6, 0.4).
 
     Raises:
         ValueError: On missing keys, negative values or an all-zero total.
@@ -65,11 +65,11 @@ def normalize_weights(weights: dict[str, float]) -> dict[str, float]:
 
 
 def combined_score(scores: PairScores, weights: dict[str, float]) -> float:
-    """final = w_lcs * LCS + w_rk * RabinKarp + w_j * Jaccard.
+    """final = w_lcs * LCS + w_rk * RabinKarp.
 
-    For a pair skipped by the Jaccard filter, lcs and rabin_karp are None and
-    count as 0, so its final score is w_j * Jaccard. Since its Jaccard is below
-    the filter threshold, it ranks below pairs that showed real overlap.
+    For a pair skipped by the Rabin-Karp filter, lcs is None and counts as 0,
+    so its final score is w_rk * RabinKarp. Since that score is below the
+    filter threshold, it ranks below pairs that showed real overlap.
 
     Args:
         scores: Individual scores in [0, 1].
@@ -82,10 +82,7 @@ def combined_score(scores: PairScores, weights: dict[str, float]) -> float:
     Space: O(1).
     """
     lcs = scores.lcs if scores.lcs is not None else 0.0
-    rabin_karp = scores.rabin_karp if scores.rabin_karp is not None else 0.0
-    return (weights["lcs"] * lcs
-            + weights["rabin_karp"] * rabin_karp
-            + weights["jaccard"] * scores.jaccard)
+    return weights["lcs"] * lcs + weights["rabin_karp"] * scores.rabin_karp
 
 
 def is_suspicious(score: float, threshold: float) -> bool:

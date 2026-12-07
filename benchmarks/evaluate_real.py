@@ -69,7 +69,7 @@ def source_pairs(folder: Path, settings: AnalysisSettings) -> tuple[list[dict], 
                 continue
             s = p.scores
             rows.append({"task": task, "answer": student, "category": labels[student][1],
-                         "ngram": s.jaccard, "rabin_karp": s.rabin_karp, "lcs": s.lcs,
+                         "rabin_karp": s.rabin_karp, "lcs": s.lcs,
                          "final": s.combined, "passed_filter": not p.filtered,
                          "flagged": p.suspicious})
     return rows, student_max
@@ -81,8 +81,8 @@ def summarise(rows: list[dict], settings: AnalysisSettings, student_max: float) 
     lines = ["Accuracy on real student answers (Clough & Stevenson corpus)",
              "=" * 61, "",
              f"Settings: suspicious threshold {settings.suspicious_threshold}, filter "
-             f"{settings.filter_threshold}, n-gram {settings.ngram_size}, phrase "
-             f"{settings.phrase_length}, weights {settings.weights}", "",
+             f"{settings.filter_threshold}, phrase {settings.phrase_length}, "
+             f"weights {settings.weights}", "",
              f"{len(copied)} copied and {len(independent)} independent (source, answer) pairs", "",
              f"{'category':<8} {'n':>3} {'final mean':>10} {'min':>6} {'max':>6} "
              f"{'passed filter':>14} {'flagged':>8}"]

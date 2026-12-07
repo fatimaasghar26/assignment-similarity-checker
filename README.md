@@ -4,9 +4,21 @@ Design and Analysis of Algorithms project, COMSATS University Islamabad (Wah Cam
 Fatima Asghar (FA24-BCS-091) and Saher Irfan (FA24-BCS-189). Instructor: Dr. Kashif Ayyub.
 
 A teacher uploads d student submissions (TXT, DOCX, PDF). The system compares all
-d(d−1)/2 pairs, scores each pair, and ranks them from most to least suspicious,
-with the matching passages highlighted. All similarity algorithms are written by
-hand: no `difflib`, no plagiarism libraries, no `sorted()` or `heapq` for ranking.
+d(d−1)/2 pairs, scores each pair, ranks them from most to least suspicious, and
+joins suspicious pairs into **copy groups** (students who all copied together),
+with the matching passages highlighted. All algorithms are written by hand:
+no `difflib`, no plagiarism libraries, no `sorted()` for ranking.
+
+Core algorithms:
+
+| Algorithm | Technique | Used for |
+|---|---|---|
+| Rabin-Karp (rolling hash) | Hashing | shared phrases, and the fast filter on every pair |
+| Longest Common Subsequence | Dynamic programming | order-aware score of the pairs that pass the filter |
+| Merge Sort | Divide and conquer | ranking all pairs |
+| Union-Find | Disjoint sets (graph components) | copy groups |
+
+A naive phrase matcher is kept only as the baseline for the runtime comparison.
 
 ## Project structure
 
@@ -15,9 +27,9 @@ assignment-similarity-checker/
 ├── run.py                  # starts the Flask server locally
 ├── app.py                  # entry point for Vercel (exposes `app`)
 ├── vercel.json             # Vercel settings (what to leave out of the deployment)
-├── config.py               # default settings (n-gram size, weights, thresholds, hash constants)
-├── models.py               # dataclasses: Document, MatchSpan, PairScores, PairResult, AnalysisSettings
-├── pipeline.py             # orchestration: documents -> filter -> score -> rank (+ naive baseline)
+├── config.py               # default settings (phrase length, weights, thresholds, hash constants)
+├── models.py               # dataclasses: Document, PairScores, PairResult, CopyGroup, AnalysisSettings
+├── pipeline.py             # orchestration: documents -> filter -> score -> rank -> groups (+ naive baseline)
 ├── report.py               # results -> JSON, highlight ranges and text segments
 ├── preprocessing/
 │   ├── extractors.py       # TXT / DOCX / PDF -> raw text
@@ -25,16 +37,16 @@ assignment-similarity-checker/
 │   └── stopwords.py        # stop-word list
 ├── algorithms/
 │   ├── hashing.py          # deterministic word hash, polynomial rolling hash
-│   ├── naive.py            # brute-force phrase matching and n-gram scores (baseline)
+│   ├── naive.py            # brute-force phrase matching (baseline)
 │   ├── phrases.py          # window score and passage merging shared by both matchers
-│   ├── rabin_karp.py       # shared phrases with a rolling hash, merged into passages
-│   ├── ngram.py            # n-gram fingerprints, Jaccard and containment (fast filter)
-│   └── lcs.py              # LCS: two-row DP, full table + traceback, Hirschberg
+│   ├── rabin_karp.py       # shared phrases with a rolling hash; the fast filter
+│   ├── lcs.py              # LCS: two-row DP, full table + traceback, Hirschberg
+│   └── union_find.py       # disjoint sets: union by rank + path compression
 ├── ranking/
 │   ├── scoring.py          # weighted combined score
 │   ├── merge_sort.py       # Merge Sort, O(k log k)
-│   ├── max_heap.py         # max-heap, heap sort, top-t
-│   └── ranker.py           # picks the ranking method
+│   ├── ranker.py           # ranks the pairs with Merge Sort
+│   └── groups.py           # copy groups from the suspicious pairs (Union-Find)
 ├── api/
 │   ├── app.py              # Flask app factory, serves public/, CORS, size limit
 │   ├── errors.py           # JSON error responses
@@ -97,30 +109,28 @@ debugger. It only listens on this PC, because the debugger can run code.
 | GET | `/api/health` | `{"status": "ok"}` |
 | GET | `/api/defaults` | default settings and upload limits |
 | POST | `/api/extract` | files (field `files`) → `{documents: [{name, text}], errors: [{file, error}]}` |
-| POST | `/api/analyze` | JSON `{documents: [{name, text}], templates: [...], settings: {...}}` (may be gzip-compressed), or multipart files + form fields → ranked pairs |
+| POST | `/api/analyze` | JSON `{documents: [{name, text}], templates: [...], settings: {...}}` (may be gzip-compressed), or multipart files + form fields → ranked pairs and copy groups |
 | GET | `/api/runs/<run_id>` | ranked pairs of an earlier run |
 | GET | `/api/pair?a=0&b=3[&run=<run_id>]` | both texts with match ranges and highlight segments (latest run by default) |
-| POST | `/api/pair` | the same from the two texts themselves: JSON `{a, b, settings, ignored_ngrams}`; needs no stored run |
+| POST | `/api/pair` | the same from the two texts themselves: JSON `{a, b, settings, ignored_phrases}`; needs no stored run |
 
 The web page uploads files to `/api/extract` in batches that each fit the
 request limit, then sends only the extracted text to `/api/analyze`. So the
 size limit (50 MB locally, 4 MB on Vercel) applies to **each file**, not to the
 whole class. Large JSON responses are gzip-compressed.
 
-Settings (form fields, or keys of `settings`): `ngram_size`, `phrase_length`,
+Settings (form fields, or keys of `settings`): `phrase_length`,
 `filter_threshold` (or `threshold`), `suspicious_threshold`, `w_lcs`,
-`w_rabin_karp`, `w_jaccard` (rescaled to sum to 1), `top_k`, `ranking_method`
-(`merge` or `heap`), `remove_stopwords`, `ignore_common_text`.
+`w_rabin_karp` (rescaled to sum to 1), `top_k`, `remove_stopwords`,
+`ignore_common_text`.
 
 **Scores are containment**: the share of the *shorter* document found in the
 other, so a short answer copied whole from a longer source scores close to 1.
-The n-gram score keeps the field name `jaccard` / `w_jaccard` for
-compatibility, but it is |A ∩ B| / min(|A|, |B|), not Jaccard.
 
-**Shared text is ignored**: word 3-grams found in 80% or more of the
+**Shared text is ignored**: 5-word phrases found in 80% or more of the
 submissions (with 5 or more files), or in an optional template file (the
 assignment question, a starter file), are removed before comparing. The
-analysis returns them as `ignored_ngrams` so `POST /api/pair` can remove the
+analysis returns them as `ignored_phrases` so `POST /api/pair` can remove the
 same ones.
 
 Errors are JSON, `{"error": "...", "details": [{"file": ..., "error": ...}]}`:
@@ -175,8 +185,8 @@ python -m benchmarks.run_benchmarks
 
 The full run takes several minutes. It generates synthetic batches of 10–200
 documents (300–800 words, about 20% planted copies disguised with insertions,
-deletions and synonym swaps) and times naive matching, Rabin-Karp, the n-gram
-filter, LCS and the full pipeline with and without the filter (mean of 3 runs).
+deletions and synonym swaps) and times naive matching, Rabin-Karp, LCS and the
+full pipeline with and without the Rabin-Karp filter (mean of 3 runs).
 It then varies one pair's length from 100 to 5000 words and reports precision
 and recall on the planted pairs. Methods that would take longer than `--budget`
 seconds are timed on a random sample of pairs and scaled up; those points are
@@ -189,8 +199,8 @@ plagiarised short answers; download it separately, it is not in this repo):
 python -m benchmarks.evaluate_real path\to\corpus
 ```
 
-With the default settings: precision 1.00 and recall 0.71 (39 of 55 copied
-answers flagged, no independent answer flagged), AUC 0.98. See
+With the default settings: precision 1.00 and recall 0.75 (41 of 55 copied
+answers flagged, no independent answer flagged), AUC 0.96. See
 `results/real_corpus_summary.txt`.
 
 Generate a demo batch to upload in the web app:
@@ -207,27 +217,29 @@ python -m benchmarks.dataset_generator --docs 20 --out data/samples
    settings to `POST /api/analyze`.
 2. **Per document, once** (`pipeline.prepare_batch`, O(L) each):
    tokenize and normalise, recording each word's character offsets →
-   hash each word to an integer → build the set of hashed word n-grams →
-   remove shared text (template files, and n-grams in 80%+ of the submissions).
-3. **Every pair: fast filter** (`ngram.ngram_filter`, containment): compare the two
-   n-gram sets, which costs O(L) per pair instead of a pass over both texts. Pairs
-   below the filter threshold are kept but skip step 4.
+   hash each word to an integer → rolling hash of every 5-word window →
+   remove shared text (template files, and phrases in 80%+ of the submissions).
+3. **Every pair: Rabin-Karp filter** (`rabin_karp.rabin_karp_filter`): look up each
+   window hash of one document in the other's hash set, O(m + n) per pair. This
+   gives the Rabin-Karp score. Pairs below the filter threshold (2%) skip step 4.
 4. **Remaining pairs: detailed scoring**:
-   - Rabin-Karp finds the shared k-word phrases, then merges them into passages
-     (O(m + n) average).
+   - Rabin-Karp again, now verifying each hash hit word by word, gives the shared
+     phrases, merged into passages for highlighting (O(m + n) average).
    - LCS measures the ordered overlap with the two-row DP
      (O(m·n) time, O(min(m, n)) space).
-5. **Combine and rank**: S = 0.40·LCS + 0.35·Rabin-Karp + 0.25·n-gram (weights are
-   adjustable; all three are containment scores). Pairs with S ≥ 0.30 are flagged.
-   All k = d(d−1)/2 pairs are ranked with Merge Sort or the max-heap in
-   O(k log k). The run is stored in memory and the ranked table is returned.
-6. **Detail view**: clicking a pair calls `GET /api/pair?a=…&b=…` (or `POST
+5. **Combine and rank**: S = 0.60·LCS + 0.40·Rabin-Karp (weights are adjustable;
+   both are containment scores). Pairs with S ≥ 0.30 are flagged. All
+   k = d(d−1)/2 pairs are ranked with Merge Sort in O(k log k).
+6. **Copy groups**: Union-Find joins the two documents of every flagged pair, so
+   students linked by a chain of suspicious pairs form one group,
+   O(k·α(d)). The run is stored in memory and the results are returned.
+7. **Detail view**: clicking a pair calls `GET /api/pair?a=…&b=…` (or `POST
    /api/pair` with the two texts if the server no longer has the run). The
    matched token spans are mapped back to character ranges through the saved
    offsets and returned as text segments, which the frontend shows with `<mark>`.
 
-Total cost: O(d·L + d²·L + p·L² + k log k), where p is the number of pairs that pass
-the filter. The naive baseline is O(d²·L²·w) (w = phrase length), because it runs
+Total cost: O(d·L + d²·L + p·L² + k log k + k·α(d)), where p is the number of pairs
+that pass the filter. The naive baseline is O(d²·L²·w) (w = phrase length), because it runs
 brute-force matching on every pair.
 
 ## Complexity summary (two documents of m and n words)
@@ -238,13 +250,15 @@ brute-force matching on every pair.
 | LCS, score only | O(m·n) | O(min(m, n)) | Word order |
 | LCS with traceback | O(m·n) | O(m·n) (O(m+n) with Hirschberg) | Detail view |
 | Rabin-Karp, all shared phrases | O(m + n) average, O(m·n·k) worst | O(m) hash table | Phrases |
-| N-gram containment | O(m + n) to build, O(min) to compare | O(m + n) | Fast filter |
+| Rabin-Karp filter (precomputed hashes) | O(m + n) per pair | O(1) extra | Fast filter |
 | Shared-text removal | O(d · L) for the whole batch | O(d · L) | Ignore questions / templates |
-| Merge Sort / heap ranking | O(k log k) | O(k) | Ranking |
+| Merge Sort ranking | O(k log k) | O(k) | Ranking |
+| Union-Find copy groups | O(k · α(d)), α(d) ≤ 4 | O(d) | Copy groups |
 
 ## Work division
 
 - **Fatima Asghar**: `public/`, `report.py`, `algorithms/lcs.py`, `ranking/`
-- **Saher Irfan**: `preprocessing/`, `algorithms/rabin_karp.py`, `algorithms/ngram.py`,
-  `algorithms/hashing.py`, `benchmarks/`
-- **Both**: `pipeline.py`, `algorithms/naive.py`, analysis, graphs, report
+- **Saher Irfan**: `preprocessing/`, `algorithms/rabin_karp.py`, `algorithms/hashing.py`,
+  `benchmarks/`
+- **Both**: `pipeline.py`, `algorithms/naive.py`, `algorithms/union_find.py`, analysis,
+  graphs, report

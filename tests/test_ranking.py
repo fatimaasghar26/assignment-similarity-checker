@@ -1,46 +1,47 @@
-"""Tests for ranking/: scoring, Merge Sort, max-heap and the ranker."""
+"""Tests for ranking/: scoring, Merge Sort, the ranker and copy groups."""
 
 import random
 
 import pytest
 
 from models import PairResult, PairScores
-from ranking.max_heap import MaxHeap, heap_sort_desc, top_t
+from ranking.groups import find_copy_groups
 from ranking.merge_sort import merge, merge_sort
 from ranking.ranker import pair_sort_key, rank_pairs
 from ranking.scoring import combined_score, is_suspicious, normalize_weights, validate_weights
 
-WEIGHTS = {"lcs": 0.4, "rabin_karp": 0.35, "jaccard": 0.25}
+WEIGHTS = {"lcs": 0.6, "rabin_karp": 0.4}
 
 
 def identity(x):
     return x
 
 
-def pair(a_id, b_id, score):
-    return PairResult(a_id=a_id, b_id=b_id, scores=PairScores(jaccard=0.0, combined=score))
+def pair(a_id, b_id, score, suspicious=False):
+    return PairResult(a_id=a_id, b_id=b_id, scores=PairScores(rabin_karp=0.0, combined=score),
+                      suspicious=suspicious)
 
 
 # ---- scoring -----------------------------------------------------------
 
 def test_combined_score_formula():
-    scores = PairScores(jaccard=0.2, lcs=0.8, rabin_karp=0.6)
-    assert combined_score(scores, WEIGHTS) == pytest.approx(0.4 * 0.8 + 0.35 * 0.6 + 0.25 * 0.2)
+    scores = PairScores(rabin_karp=0.6, lcs=0.8)
+    assert combined_score(scores, WEIGHTS) == pytest.approx(0.6 * 0.8 + 0.4 * 0.6)
 
 
-def test_filtered_pair_uses_only_jaccard():
-    assert combined_score(PairScores(jaccard=0.04), WEIGHTS) == pytest.approx(0.25 * 0.04)
+def test_filtered_pair_uses_only_rabin_karp():
+    assert combined_score(PairScores(rabin_karp=0.01), WEIGHTS) == pytest.approx(0.4 * 0.01)
 
 
 def test_identical_scores_give_final_one():
-    assert combined_score(PairScores(jaccard=1, lcs=1, rabin_karp=1), WEIGHTS) == pytest.approx(1)
+    assert combined_score(PairScores(rabin_karp=1, lcs=1), WEIGHTS) == pytest.approx(1)
 
 
 @pytest.mark.parametrize("weights", [
-    {"lcs": 0.5, "rabin_karp": 0.5, "jaccard": 0.5},       # sums to 1.5
-    {"lcs": 1.2, "rabin_karp": -0.2, "jaccard": 0.0},      # negative
-    {"lcs": 0.5, "rabin_karp": 0.5},                       # missing key
-    {"lcs": 0.5, "rabin_karp": 0.25, "jaccard": 0.25, "x": 0},
+    {"lcs": 0.5, "rabin_karp": 0.7},                       # sums to 1.2
+    {"lcs": 1.2, "rabin_karp": -0.2},                      # negative
+    {"lcs": 1.0},                                          # missing key
+    {"lcs": 0.5, "rabin_karp": 0.5, "jaccard": 0},         # unknown key
 ])
 def test_invalid_weights_rejected(weights):
     with pytest.raises(ValueError):
@@ -48,10 +49,9 @@ def test_invalid_weights_rejected(weights):
 
 
 def test_normalize_weights():
-    assert normalize_weights({"lcs": 2, "rabin_karp": 1, "jaccard": 1}) == \
-        {"lcs": 0.5, "rabin_karp": 0.25, "jaccard": 0.25}
+    assert normalize_weights({"lcs": 3, "rabin_karp": 2}) == {"lcs": 0.6, "rabin_karp": 0.4}
     with pytest.raises(ValueError):
-        normalize_weights({"lcs": 0, "rabin_karp": 0, "jaccard": 0})
+        normalize_weights({"lcs": 0, "rabin_karp": 0})
 
 
 def test_is_suspicious_boundary():
@@ -78,88 +78,51 @@ def test_merge_sort_is_stable():
     assert merge_sort(items, lambda p: p[1]) == [("b", 2), ("d", 2), ("a", 1), ("c", 1)]
 
 
-# ---- max-heap ----------------------------------------------------------
-
-def test_push_pop_order_and_peek():
-    heap = MaxHeap(identity)
-    for x in [5, 1, 9, 3, 9]:
-        heap.push(x)
-    assert heap.peek() == 9 and len(heap) == 5
-    assert [heap.pop() for _ in range(5)] == [9, 9, 5, 3, 1]
-
-
-def test_empty_heap_errors():
-    heap = MaxHeap(identity)
-    with pytest.raises(IndexError):
-        heap.pop()
-    with pytest.raises(IndexError):
-        heap.peek()
-
-
-def test_heapify_then_pop_gives_sorted_order():
-    rng = random.Random(3)
-    data = [rng.random() for _ in range(300)]
-    heap = MaxHeap(identity)
-    heap.heapify(data)
-    assert [heap.pop() for _ in range(len(data))] == sorted(data, reverse=True)
-
-
-def test_heap_property_after_heapify():
-    rng = random.Random(4)
-    heap = MaxHeap(identity)
-    heap.heapify([rng.randint(0, 99) for _ in range(100)])
-    data = heap._data
-    for child in range(1, len(data)):
-        assert data[(child - 1) // 2] >= data[child]
-
-
-def test_top_t():
-    data = [4, 8, 1, 9, 7, 3]
-    assert top_t(data, 3, identity) == [9, 8, 7]
-    assert top_t(data, 0, identity) == []
-    assert top_t(data, 100, identity) == [9, 8, 7, 4, 3, 1]
-    with pytest.raises(ValueError):
-        top_t(data, -1, identity)
-
-
-def test_heap_sort_equals_merge_sort_with_tuple_keys():
-    rng = random.Random(5)
-    items = [(rng.randint(0, 5), i) for i in range(200)]   # many equal first parts
-    assert heap_sort_desc(items, identity) == merge_sort(items, identity)
-
-
 # ---- ranker -------------------------------------------------------------
 
-def test_merge_and_heap_rank_identically():
+def test_rank_pairs_orders_by_score():
     rng = random.Random(6)
     results = [pair(i, j, round(rng.random(), 1)) for i in range(15) for j in range(i + 1, 15)]
-    by_merge = [(r.a_id, r.b_id) for r in rank_pairs(results, "merge")]
-    by_heap = [(r.a_id, r.b_id) for r in rank_pairs(results, "heap")]
-    assert by_merge == by_heap
-    scores = [r.scores.combined for r in rank_pairs(results, "merge")]
+    scores = [r.scores.combined for r in rank_pairs(results)]
     assert scores == sorted(scores, reverse=True)
 
 
 def test_ties_are_broken_by_pair_index():
     results = [pair(1, 2, 0.5), pair(0, 2, 0.5), pair(0, 1, 0.5), pair(0, 3, 0.9)]
-    for method in ("merge", "heap"):
-        ranked = [(r.a_id, r.b_id) for r in rank_pairs(results, method)]
-        assert ranked == [(0, 3), (0, 1), (0, 2), (1, 2)]
+    ranked = [(r.a_id, r.b_id) for r in rank_pairs(results)]
+    assert ranked == [(0, 3), (0, 1), (0, 2), (1, 2)]
 
 
 def test_rank_top():
     results = [pair(0, i, i / 10) for i in range(1, 10)]
-    for method in ("merge", "heap"):
-        top = rank_pairs(results, method, top=3)
-        assert [r.b_id for r in top] == [9, 8, 7]
+    assert [r.b_id for r in rank_pairs(results, top=3)] == [9, 8, 7]
 
 
-def test_rank_invalid_arguments():
+def test_rank_invalid_top():
     with pytest.raises(ValueError):
-        rank_pairs([], "quick")
-    with pytest.raises(ValueError):
-        rank_pairs([], "merge", top=-1)
+        rank_pairs([], top=-1)
 
 
 def test_pair_sort_key():
     assert pair_sort_key(pair(2, 5, 0.7)) == (0.7, -2, -5)
+
+
+# ---- copy groups ----------------------------------------------------------
+
+def test_groups_follow_chains_of_suspicious_pairs():
+    # 0-1 and 1-2 are suspicious, 0-2 is not: still one group {0, 1, 2}.
+    results = [pair(0, 1, 0.8, True), pair(1, 2, 0.5, True), pair(0, 2, 0.1),
+               pair(4, 5, 0.9, True), pair(3, 4, 0.2)]
+    groups = find_copy_groups(6, results)
+    assert [g.members for g in groups] == [[0, 1, 2], [4, 5]]
+    assert [g.links for g in groups] == [2, 1]
+    assert [g.max_score for g in groups] == [0.8, 0.9]
+
+
+def test_no_suspicious_pairs_means_no_groups():
+    assert find_copy_groups(4, [pair(0, 1, 0.2), pair(2, 3, 0.1)]) == []
+
+
+def test_groups_of_equal_size_sorted_by_best_score():
+    results = [pair(0, 1, 0.4, True), pair(2, 3, 0.9, True), pair(4, 5, 0.9, True)]
+    assert [g.members for g in find_copy_groups(6, results)] == [[2, 3], [4, 5], [0, 1]]

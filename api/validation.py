@@ -90,12 +90,11 @@ def parse_settings(form: Mapping[str, str]) -> AnalysisSettings:
     """Build AnalysisSettings from form fields; missing fields use defaults.
 
     Fields (all optional):
-        ngram_size, phrase_length                     whole numbers >= 1
-        filter_threshold (alias: threshold)           0..1, Jaccard filter cut-off
+        phrase_length                                 whole number, 1 to 20
+        filter_threshold (alias: threshold)           0..1, Rabin-Karp score below which LCS is skipped
         suspicious_threshold                          0..1, flag pairs at/above
-        w_lcs, w_rabin_karp, w_jaccard                weights >= 0, rescaled to sum to 1
+        w_lcs, w_rabin_karp                           weights >= 0, rescaled to sum to 1
         top_k (alias: top)                            return only the best pairs (>= 1)
-        ranking_method                                "merge" or "heap"
         remove_stopwords                              true / false
         ignore_common_text                            true / false
 
@@ -114,23 +113,20 @@ def parse_settings(form: Mapping[str, str]) -> AnalysisSettings:
         weights = {
             "lcs": _float(form, defaults.weights["lcs"], "w_lcs"),
             "rabin_karp": _float(form, defaults.weights["rabin_karp"], "w_rabin_karp"),
-            "jaccard": _float(form, defaults.weights["jaccard"], "w_jaccard"),
         }
         settings = AnalysisSettings(
-            ngram_size=_int(form, defaults.ngram_size, "ngram_size"),
             phrase_length=_int(form, defaults.phrase_length, "phrase_length"),
             filter_threshold=_float(form, defaults.filter_threshold,
                                     "filter_threshold", "threshold"),
             suspicious_threshold=_float(form, defaults.suspicious_threshold,
                                         "suspicious_threshold"),
             weights=normalize_weights(weights),
-            ranking_method=_read(form, "ranking_method") or defaults.ranking_method,
             remove_stopwords=_bool(form, defaults.remove_stopwords, "remove_stopwords"),
             top=_int(form, None, "top_k", "top"),
             ignore_common_text=_bool(form, defaults.ignore_common_text, "ignore_common_text"),
         )
-        if settings.ngram_size > 10 or settings.phrase_length > 20:
-            raise ValueError("ngram_size must be at most 10 and phrase_length at most 20")
+        if settings.phrase_length > 20:
+            raise ValueError("phrase_length must be at most 20")
         return validate_settings(settings)
     except ValueError as err:
         raise ApiError(400, f"Invalid setting: {err}") from None
@@ -233,8 +229,8 @@ def check_batch(texts: list[tuple[str, str]], problems: list[dict[str, str]],
         raise ApiError(400, f"Too many files: {len(texts)} (the limit is {max_documents}).")
 
 
-def parse_ignored_ngrams(value: Any) -> set[int] | None:
-    """The shared-text n-gram hashes a client sends back to the pair view.
+def parse_ignored_phrases(value: Any) -> set[int] | None:
+    """The shared-text phrase hashes a client sends back to the pair view.
 
     Hashes are sent as decimal strings because they are larger than the
     integers JavaScript can hold exactly (up to 2^61).
@@ -252,13 +248,13 @@ def parse_ignored_ngrams(value: Any) -> set[int] | None:
         try:
             value = json.loads(value)
         except ValueError:
-            raise ApiError(400, "'ignored_ngrams' must be a JSON list of strings.") from None
+            raise ApiError(400, "'ignored_phrases' must be a JSON list of strings.") from None
     if not isinstance(value, list) or len(value) > 100_000:
-        raise ApiError(400, "'ignored_ngrams' must be a list of strings.")
+        raise ApiError(400, "'ignored_phrases' must be a list of strings.")
     hashes: set[int] = set()
     for item in value:
         text = str(item)
         if not text.isdigit() or not 0 <= int(text) < config.HASH_MOD:
-            raise ApiError(400, "'ignored_ngrams' must contain only n-gram hash strings.")
+            raise ApiError(400, "'ignored_phrases' must contain only phrase hash strings.")
         hashes.add(int(text))
     return hashes

@@ -1,4 +1,4 @@
-"""Polynomial hashing shared by Rabin-Karp and n-gram fingerprints.
+"""Polynomial hashing: word hashes and Rabin-Karp rolling window hashes.
 
 Python's built-in hash() for strings is randomised per process, so it cannot
 be used for reproducible results or benchmarks. These functions are

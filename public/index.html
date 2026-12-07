@@ -74,55 +74,48 @@
 
           <div class="field">
             <div class="field-row">
-              <label for="ngram_size">N-gram size</label>
-              <output for="ngram_size" id="ngram_size-out">3 words</output>
+              <label for="phrase_length">Phrase length (Rabin-Karp)</label>
+              <output for="phrase_length" id="phrase_length-out">5 words</output>
             </div>
-            <input type="range" id="ngram_size" name="ngram_size" min="1" max="6" step="1" value="3">
-            <p class="help">Phrase length used by the fast n-gram filter.</p>
+            <input type="range" id="phrase_length" name="phrase_length" min="2" max="10" step="1" value="5">
+            <p class="help">Shortest run of words that counts as a shared phrase.</p>
           </div>
 
           <div class="field">
             <div class="field-row">
               <label for="filter_threshold">Filter threshold</label>
-              <output for="filter_threshold" id="filter_threshold-out">5%</output>
+              <output for="filter_threshold" id="filter_threshold-out">2%</output>
             </div>
-            <input type="range" id="filter_threshold" name="filter_threshold" min="0" max="0.5" step="0.01" value="0.05">
-            <p class="help">Pairs sharing less than this skip the detailed LCS and Rabin-Karp checks.</p>
+            <input type="range" id="filter_threshold" name="filter_threshold" min="0" max="0.2" step="0.01" value="0.02">
+            <p class="help">Pairs whose Rabin-Karp score is below this skip the slower LCS check.</p>
           </div>
 
           <div class="field">
             <div class="field-row">
               <label for="suspicious_threshold">Flag as suspicious at</label>
-              <output for="suspicious_threshold" id="suspicious_threshold-out">50%</output>
+              <output for="suspicious_threshold" id="suspicious_threshold-out">30%</output>
             </div>
-            <input type="range" id="suspicious_threshold" name="suspicious_threshold" min="0.1" max="0.95" step="0.05" value="0.5">
+            <input type="range" id="suspicious_threshold" name="suspicious_threshold" min="0.1" max="0.95" step="0.05" value="0.3">
           </div>
 
           <fieldset class="field weights">
             <legend>Score weights</legend>
             <div class="weight-bar" aria-hidden="true">
-              <span class="seg seg-lcs"></span><span class="seg seg-rk"></span><span class="seg seg-j"></span>
+              <span class="seg seg-lcs"></span><span class="seg seg-rk"></span>
             </div>
             <div class="weight">
               <div class="field-row">
                 <label for="w_lcs"><i class="dot dot-lcs"></i>LCS (word order)</label>
-                <output for="w_lcs" id="w_lcs-out">40%</output>
+                <output for="w_lcs" id="w_lcs-out">60%</output>
               </div>
-              <input type="range" id="w_lcs" name="w_lcs" min="0" max="100" step="5" value="40">
+              <input type="range" id="w_lcs" name="w_lcs" min="0" max="100" step="5" value="60">
             </div>
             <div class="weight">
               <div class="field-row">
                 <label for="w_rabin_karp"><i class="dot dot-rk"></i>Rabin-Karp (shared phrases)</label>
-                <output for="w_rabin_karp" id="w_rabin_karp-out">35%</output>
+                <output for="w_rabin_karp" id="w_rabin_karp-out">40%</output>
               </div>
-              <input type="range" id="w_rabin_karp" name="w_rabin_karp" min="0" max="100" step="5" value="35">
-            </div>
-            <div class="weight">
-              <div class="field-row">
-                <label for="w_jaccard"><i class="dot dot-j"></i>N-gram overlap</label>
-                <output for="w_jaccard" id="w_jaccard-out">25%</output>
-              </div>
-              <input type="range" id="w_jaccard" name="w_jaccard" min="0" max="100" step="5" value="25">
+              <input type="range" id="w_rabin_karp" name="w_rabin_karp" min="0" max="100" step="5" value="40">
             </div>
             <p class="help">Weights are rescaled to add up to 100%.</p>
           </fieldset>
@@ -130,21 +123,8 @@
           <details class="advanced">
             <summary>Advanced</summary>
             <div class="field">
-              <div class="field-row">
-                <label for="phrase_length">Phrase length (Rabin-Karp)</label>
-                <output for="phrase_length" id="phrase_length-out">5 words</output>
-              </div>
-              <input type="range" id="phrase_length" name="phrase_length" min="2" max="10" step="1" value="5">
-            </div>
-            <div class="field two-col">
-              <label for="top_k">Show top
+              <label for="top_k">Show only the top pairs
                 <input type="number" id="top_k" name="top_k" min="1" placeholder="All" inputmode="numeric">
-              </label>
-              <label for="ranking_method">Ranking
-                <select id="ranking_method" name="ranking_method">
-                  <option value="merge">Merge Sort</option>
-                  <option value="heap">Max-heap</option>
-                </select>
               </label>
             </div>
             <label class="check">
@@ -184,6 +164,16 @@
 
       <div class="stats" id="stats"></div>
 
+      <section class="card groups-card" aria-labelledby="groups-title">
+        <div class="card-head">
+          <h2 id="groups-title">Copy groups</h2>
+          <span class="muted" id="groups-summary"></span>
+        </div>
+        <p class="help">Students linked by suspicious pairs, joined with Union-Find. If A matches B and B matches C,
+          all three are one group. Click a group to see only its pairs.</p>
+        <div class="groups" id="groups"></div>
+      </section>
+
       <div class="card table-card">
         <div class="table-controls">
           <div class="search">
@@ -192,8 +182,12 @@
           </div>
           <label class="check">
             <input type="checkbox" id="show-filtered" checked>
-            Show pairs skipped by the filter
+            Show pairs that skipped LCS
           </label>
+          <span class="group-filter" id="group-filter" hidden>
+            <span id="group-filter-label"></span>
+            <button type="button" class="btn ghost small" id="clear-group">Show all</button>
+          </span>
           <div class="legend" id="legend"></div>
         </div>
 
@@ -205,7 +199,6 @@
               <th scope="col" class="col-final">Final score</th>
               <th scope="col" class="col-sub" title="Longest Common Subsequence">LCS</th>
               <th scope="col" class="col-sub">Rabin-Karp</th>
-              <th scope="col" class="col-sub">N-gram</th>
               <th scope="col" class="col-action"><span class="visually-hidden">Actions</span></th>
             </tr>
           </thead>

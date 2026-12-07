@@ -38,7 +38,7 @@ from api.validation import (
     check_batch,
     extract_uploads,
     nonempty_files,
-    parse_ignored_ngrams,
+    parse_ignored_phrases,
     parse_settings,
     parse_text_documents,
 )
@@ -152,13 +152,14 @@ def analyze():
            "settings": {...}}                         optional, same fields as below
       * multipart/form-data: files (2 to MAX_DOCUMENTS), optional templates
         (files) and the settings as form fields:
-        ngram_size, phrase_length, filter_threshold (alias threshold),
-        suspicious_threshold, w_lcs, w_rabin_karp, w_jaccard, top_k,
-        ranking_method, remove_stopwords, ignore_common_text.
+        phrase_length, filter_threshold (alias threshold),
+        suspicious_threshold, w_lcs, w_rabin_karp, top_k,
+        remove_stopwords, ignore_common_text.
 
     Response 200:
-        {run_id, settings, documents, pairs: [ranked pair dicts], stats,
-         ignored_ngrams: [hash strings of the shared text that was ignored]}
+        {run_id, settings, documents, pairs: [ranked pair dicts],
+         groups: [copy groups found with Union-Find], stats,
+         ignored_phrases: [hash strings of the shared text that was ignored]}
 
     Errors:
         400  fewer than 2 documents, too many, bad files or texts (listed in
@@ -215,7 +216,7 @@ def get_pair():
     Response 200:
         {run_id,
          doc_a: {id, name, words, text, segments}, doc_b: {...},
-         scores: {jaccard, rabin_karp, lcs, final},
+         scores: {rabin_karp, lcs, final},
          matches: [{a: [start, end], b: [start, end], words}],
          lcs: {length, method, runs: [...]}}
         Ranges are character offsets into each "text" (end exclusive);
@@ -241,10 +242,10 @@ def post_pair():
     Request, either:
       * application/json (optionally gzip-compressed):
           {"a": {"name", "text"}, "b": {"name", "text"}, "settings": {...},
-           "ignored_ngrams": [hash strings from the analysis]}
+           "ignored_phrases": [hash strings from the analysis]}
       * multipart/form-data: files (exactly two, A first), the settings as
-        form fields, and ignored_ngrams as a JSON string.
-    Send the analysis's settings and ignored_ngrams so the scores match the
+        form fields, and ignored_phrases as a JSON string.
+    Send the analysis's settings and ignored_phrases so the scores match the
     ranking the teacher is looking at.
 
     Response 200: as GET /api/pair, with run_id null and document ids 0 and 1.
@@ -258,14 +259,14 @@ def post_pair():
         texts = parse_text_documents([body.get("a"), body.get("b")], "a/b") \
             if body.get("a") and body.get("b") else []
         problems: list[dict[str, str]] = []
-        ignored = parse_ignored_ngrams(body.get("ignored_ngrams"))
+        ignored = parse_ignored_phrases(body.get("ignored_phrases"))
     else:
         settings = parse_settings(request.form)
         files = nonempty_files(request.files.getlist("files"))
         if len(files) != 2:
             raise ApiError(400, f"Send exactly 2 files to compare (received {len(files)}).")
         texts, problems = extract_uploads(files)
-        ignored = parse_ignored_ngrams(request.form.get("ignored_ngrams"))
+        ignored = parse_ignored_phrases(request.form.get("ignored_phrases"))
     if len(texts) != 2 and not problems:
         raise ApiError(400, f"Send exactly 2 documents to compare (received {len(texts)}).")
     check_batch(texts, problems, settings, 2, 2)

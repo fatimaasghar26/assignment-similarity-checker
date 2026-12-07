@@ -9,7 +9,7 @@ import pytest
 
 from api.app import create_app
 from models import AnalysisSettings
-from pipeline import common_ngrams, prepare_batch, prepare_document, strip_ngrams
+from pipeline import common_phrases, prepare_batch, prepare_document, strip_phrases
 from test_extractors import make_docx, make_pdf
 from test_pipeline import COPIED, HASHING, NETWORKS, ORIGINAL
 
@@ -67,7 +67,7 @@ def test_analyze_json_texts(client, gzipped):
     assert len(data["pairs"]) == 3
     top = data["pairs"][0]
     assert (top["doc_a"]["name"], top["doc_b"]["name"]) == ("ali.txt", "sara.txt")
-    assert isinstance(data["ignored_ngrams"], list)
+    assert isinstance(data["ignored_phrases"], list)
 
 
 def test_json_and_multipart_give_the_same_scores(client):
@@ -134,7 +134,7 @@ def test_common_question_is_ignored():
     texts = class_batch(6)
     raw = [prepare_document(i, n, t, settings) for i, n, t in ((i, *x) for i, x in enumerate(texts))]
     stripped, ignored = prepare_batch(texts, settings)
-    assert ignored and ignored <= common_ngrams(raw, settings)
+    assert ignored and ignored <= common_phrases(raw)
     question_words = set(QUESTION.lower().replace(":", "").replace(".", "").split())
     assert not ({"recurrence", "relation"} & set(stripped[3].tokens))
     assert stripped[3].length < raw[3].length
@@ -166,12 +166,12 @@ def test_question_no_longer_makes_independent_answers_similar(client):
     assert max(p["scores"]["final"] for p in off["pairs"]) > max(p["scores"]["final"] for p in on["pairs"])
 
 
-def test_strip_ngrams_keeps_offsets_aligned():
+def test_strip_phrases_keeps_offsets_aligned():
     settings = AnalysisSettings()
     text = f"{QUESTION} Heaps keep the largest element at the root."
     doc = prepare_document(0, "a", text, settings)
     question = prepare_document(1, "q", QUESTION, settings)
-    stripped = strip_ngrams(doc, set(question.fingerprint), settings)
+    stripped = strip_phrases(doc, question.window_set, settings)
     assert stripped.tokens[0] == "heaps"
     for token, (start, end) in zip(stripped.tokens, stripped.offsets):
         assert text[start:end].lower() == token
@@ -183,14 +183,14 @@ def test_pair_json_matches_stored_run_including_ignored_text(client):
     texts = class_batch(6)
     texts[5] = ("copy.txt", f"{QUESTION}\n\n{ORIGINAL}")       # s0 and copy.txt share ORIGINAL
     analysis = post_json(client, "/api/analyze", {"documents": docs(*texts)}).get_json()
-    assert analysis["ignored_ngrams"]
+    assert analysis["ignored_phrases"]
     stored = client.get("/api/pair?a=0&b=5").get_json()
     fresh = create_app({"TESTING": True}).test_client()
     stateless = post_json(fresh, "/api/pair", {
         "a": {"name": texts[0][0], "text": texts[0][1]},
         "b": {"name": texts[5][0], "text": texts[5][1]},
         "settings": analysis["settings"],
-        "ignored_ngrams": analysis["ignored_ngrams"],
+        "ignored_phrases": analysis["ignored_phrases"],
     }).get_json()
     assert stateless["scores"] == stored["scores"]
     assert stateless["matches"] == stored["matches"]
@@ -198,8 +198,8 @@ def test_pair_json_matches_stored_run_including_ignored_text(client):
 
 @pytest.mark.parametrize("body, message", [
     ({"a": {"text": ORIGINAL}}, "exactly 2"),
-    ({"a": {"text": ORIGINAL}, "b": {"text": COPIED}, "ignored_ngrams": ["abc"]}, "hash strings"),
-    ({"a": {"text": ORIGINAL}, "b": {"text": COPIED}, "ignored_ngrams": "{bad"}, "JSON list"),
+    ({"a": {"text": ORIGINAL}, "b": {"text": COPIED}, "ignored_phrases": ["abc"]}, "hash strings"),
+    ({"a": {"text": ORIGINAL}, "b": {"text": COPIED}, "ignored_phrases": "{bad"}, "JSON list"),
 ])
 def test_pair_json_errors(client, body, message):
     response = post_json(client, "/api/pair", body)

@@ -26,7 +26,6 @@
   /* Weight colours */
   --c-lcs: #4f46e5;
   --c-rk: #0ea5b7;
-  --c-j: #f59e0b;
 
   /* Matching passage colours (same id = same colour in both documents) */
   --m0: #ffe38a; --m1: #a9e2ff; --m2: #c6efb6; --m3: #ffc8da;
@@ -61,7 +60,6 @@
 
     --c-lcs: #8079ff;
     --c-rk: #33c4d6;
-    --c-j: #f7b23b;
 
     --m0: #6b5400; --m1: #0f5675; --m2: #2c6420; --m3: #7a2846;
     --m4: #47368a; --m5: #7f4512; --m6: #0f6458; --m7: #672c78;
@@ -261,7 +259,6 @@ input[type="number"], select { width: 100%; margin-top: 4px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .dot-lcs, .seg-lcs { background: var(--c-lcs); }
 .dot-rk, .seg-rk { background: var(--c-rk); }
-.dot-j, .seg-j { background: var(--c-j); }
 .weight-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--surface-2); margin-bottom: 10px; }
 .weight-bar .seg { transition: width .2s; }
 
@@ -303,6 +300,26 @@ input[type="number"], select { width: 100%; margin-top: 4px; }
 .stat-value { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stat-label { color: var(--muted); font-size: .85rem; }
 .stat.alert .stat-value { color: var(--high); }
+
+/* ---- copy groups (Union-Find) ---- */
+.groups-card { padding: 16px 18px; margin-bottom: 16px; }
+.groups-card .help { margin: 4px 0 12px; }
+.groups { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.group {
+  display: flex; flex-direction: column; gap: 8px; text-align: left; cursor: pointer;
+  padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border);
+  background: var(--surface); color: inherit; font: inherit;
+}
+.group:hover { border-color: var(--high); }
+.group.active { border-color: var(--high); box-shadow: 0 0 0 2px color-mix(in srgb, var(--high) 25%, transparent); }
+.group-head { display: flex; flex-direction: column; gap: 2px; }
+.group-head .muted { font-size: .82rem; }
+.group-members { display: flex; flex-wrap: wrap; gap: 6px; }
+.member {
+  font-size: .8rem; padding: 2px 8px; border-radius: 999px;
+  background: var(--surface-2); overflow-wrap: anywhere;
+}
+.group-filter { display: inline-flex; align-items: center; gap: 8px; font-size: .9rem; font-weight: 600; }
 
 .table-card { padding: 0; overflow: hidden; }
 .table-controls {

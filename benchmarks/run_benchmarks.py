@@ -9,15 +9,14 @@ Experiment 1 - whole batches, d = 10, 25, 50, 100, 150, 200 documents
     all d(d-1)/2 pairs, averaged over 3 runs:
         naive        brute-force phrase matching            O(k * L^2 * w)
         rabin_karp   rolling-hash phrase matching           O(k * L) average
-        ngram        fingerprints + Jaccard on every pair    O(d*L + k*L)
         lcs          two-row LCS on every pair               O(k * L^2)
-        pipeline_no_filter   full pipeline, filter threshold 0
-        pipeline_filter      full pipeline with the n-gram filter
+        pipeline_no_filter   full pipeline, filter threshold 0 (LCS on every pair)
+        pipeline_filter      full pipeline: LCS only where Rabin-Karp >= threshold
     Preprocessing (same for every method) is timed separately.
     It also measures precision / recall on the planted pairs.
 
 Experiment 2 - one plagiarised pair, length L = 100 ... 5000 words.
-    naive, rabin_karp, ngram, lcs; fits the log-log slope of time vs L
+    naive, rabin_karp, lcs; fits the log-log slope of time vs L
     (about 2 for O(n*m), about 1 for O(n+m)).
 
 Methods whose full run would exceed --budget seconds are timed on a random
@@ -45,8 +44,7 @@ from typing import Any, Callable
 import config
 from algorithms.lcs import lcs_length_optimized
 from algorithms.naive import naive_common_phrases
-from algorithms.ngram import build_fingerprint, build_fingerprints, containment_similarity, ngram_filter
-from algorithms.rabin_karp import find_shared_phrases
+from algorithms.rabin_karp import find_shared_phrases, rabin_karp_filter
 from benchmarks import plots
 from benchmarks.dataset_generator import (
     CopyParams,
@@ -60,13 +58,13 @@ from models import AnalysisResult, AnalysisSettings, Document
 from pipeline import (
     _min_windows,
     generate_pairs,
-    ngram_score,
     prepare_batch,
     run_optimized,
     score_candidate,
     skipped_pair,
 )
 from preprocessing.normalizer import preprocess
+from ranking.groups import find_copy_groups
 from ranking.ranker import rank_pairs
 
 DEFAULT_DOC_COUNTS = [10, 25, 50, 100, 150, 200]
@@ -74,8 +72,8 @@ DEFAULT_LENGTHS = [100, 250, 500, 1000, 2000, 3000, 5000]
 QUICK_DOC_COUNTS = [10, 25, 50]
 QUICK_LENGTHS = [100, 250, 500, 1000, 2000]
 
-METHODS = ["naive", "rabin_karp", "ngram", "lcs", "pipeline_no_filter", "pipeline_filter"]
-PAIR_METHODS = ["naive", "rabin_karp", "ngram", "lcs"]
+METHODS = ["naive", "rabin_karp", "lcs", "pipeline_no_filter", "pipeline_filter"]
+PAIR_METHODS = ["naive", "rabin_karp", "lcs"]
 SLOPE_MIN_LENGTH = 500          # small inputs are dominated by fixed overheads
 
 
@@ -115,20 +113,18 @@ def pair_job(fn: Callable[[int, int], Any], pairs: list[tuple[int, int]],
 
 def unfiltered_pipeline_job(docs: list[Document], pairs: list[tuple[int, int]],
                             settings: AnalysisSettings, budget: float, seed: int) -> Job:
-    """Full pipeline with no filter: Jaccard on every pair + Rabin-Karp and LCS
-    on every pair + ranking. Timed by component so the expensive per-pair part
-    can be sampled at large d (it is the same work run_optimized does with
-    filter_threshold = 0).
+    """Full pipeline with no filter: Rabin-Karp screen on every pair, then
+    verified Rabin-Karp and LCS on every pair, ranking and copy groups. Timed
+    by component so the expensive per-pair part can be sampled at large d (it
+    is the same work run_optimized does with filter_threshold = 0).
     """
-    fingerprints = [doc.fingerprint for doc in docs]
+    windows = [doc.windows for doc in docs]
+    window_sets = [doc.window_set for doc in docs]
     placeholder = [skipped_pair(docs[i], docs[j], 0.0, settings) for i, j in pairs]
-    min_ngrams = _min_windows(settings.ngram_size)
-    screening = call_job(lambda: ngram_filter(fingerprints, 0.0, min_ngrams))
-    scoring = pair_job(
-        lambda i, j: score_candidate(docs[i], docs[j], ngram_score(docs[i], docs[j], settings),
-                                     settings),
-        pairs, budget, seed)
-    ranking = call_job(lambda: rank_pairs(placeholder, settings.ranking_method))
+    min_windows = _min_windows(settings.phrase_length)
+    screening = call_job(lambda: rabin_karp_filter(windows, window_sets, 0.0, min_windows))
+    scoring = pair_job(lambda i, j: score_candidate(docs[i], docs[j], settings), pairs, budget, seed)
+    ranking = call_job(lambda: (rank_pairs(placeholder), find_copy_groups(len(docs), placeholder)))
     return Job(run=lambda: screening.run() + scoring.run() + ranking.run(),
                estimated=scoring.estimated, sampled=scoring.sampled)
 
@@ -163,7 +159,7 @@ def evaluate_accuracy(analysis: AnalysisResult, planted: set[tuple[int, int]],
         tp, fp, fn, precision, recall, f1 at the threshold, plus:
         precision_at_k  share of planted pairs among the top-k ranked pairs,
                         k = number of planted pairs (threshold-free)
-        filter_recall   share of planted pairs that passed the n-gram filter
+        filter_recall   share of planted pairs that passed the Rabin-Karp filter
         min_planted / max_other   lowest planted score and highest other score
                         (min_planted > max_other means a perfect separation)
     """
@@ -203,7 +199,7 @@ def bench_documents(doc_counts: list[int], settings: AnalysisSettings, budget: f
     accuracy: list[dict] = []
     score_rows: list[dict] = []
     sweep: list[dict] = []
-    w, n = settings.phrase_length, settings.ngram_size
+    w = settings.phrase_length
 
     # 1. Build every batch and plan every measurement (pilot runs decide
     #    which methods must be sampled).
@@ -221,9 +217,6 @@ def bench_documents(doc_counts: list[int], settings: AnalysisSettings, budget: f
             lambda i, j, t=toks: naive_common_phrases(t[i], t[j], w), pairs, budget, d)
         jobs[(d, "rabin_karp")] = pair_job(
             lambda i, j, t=toks: find_shared_phrases(t[i], t[j], w), pairs, budget, d)
-        jobs[(d, "ngram")] = call_job(
-            lambda t=toks: ngram_filter(build_fingerprints(t, n), settings.filter_threshold,
-                                        _min_windows(n)))
         jobs[(d, "lcs")] = pair_job(
             lambda i, j, t=toks: lcs_length_optimized(t[i], t[j]), pairs, budget, d)
         jobs[(d, "pipeline_no_filter")] = unfiltered_pipeline_job(docs, pairs, settings, budget, d)
@@ -299,7 +292,7 @@ def loglog_slope(xs: list[float], ys: list[float]) -> float:
 def bench_lengths(lengths: list[int], settings: AnalysisSettings, repeats: int, seed: int
                   ) -> tuple[list[dict], dict[str, float]]:
     """Experiment 2. Returns (timing rows, fitted slope per method)."""
-    w, n = settings.phrase_length, settings.ngram_size
+    w = settings.phrase_length
     rows: list[dict] = []
     log("\n[single pair, growing length]")
     jobs: dict[tuple[int, str], Job] = {}
@@ -307,8 +300,6 @@ def bench_lengths(lengths: list[int], settings: AnalysisSettings, repeats: int, 
         a, b = make_pair(length, seed + length)
         jobs[(length, "naive")] = call_job(lambda a=a, b=b: naive_common_phrases(a, b, w))
         jobs[(length, "rabin_karp")] = call_job(lambda a=a, b=b: find_shared_phrases(a, b, w))
-        jobs[(length, "ngram")] = call_job(
-            lambda a=a, b=b: containment_similarity(build_fingerprint(a, n), build_fingerprint(b, n)))
         jobs[(length, "lcs")] = call_job(lambda a=a, b=b: lcs_length_optimized(a, b))
     runs = run_rounds(jobs, repeats, "length")
 
@@ -351,7 +342,7 @@ def write_summary(path: Path, doc_rows: list[dict], accuracy: list[dict],
                   slopes: dict[str, float], settings: AnalysisSettings, args: argparse.Namespace) -> None:
     """Plain-text summary of the key numbers, for the report."""
     lines = ["Benchmark summary", "=================", "",
-             f"Settings: n-gram {settings.ngram_size}, phrase length {settings.phrase_length}, "
+             f"Settings: phrase length {settings.phrase_length}, weights {settings.weights}, "
              f"filter threshold {settings.filter_threshold}, suspicious threshold "
              f"{settings.suspicious_threshold}, {args.repeats} runs averaged, budget {args.budget} s", ""]
     if doc_rows:

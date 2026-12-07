@@ -47,7 +47,8 @@ def test_frontend_is_served(client):
 
 def test_defaults(client):
     data = client.get("/api/defaults").get_json()
-    assert data["settings"]["ngram_size"] == 3
+    assert data["settings"]["phrase_length"] == 5
+    assert data["settings"]["weights"] == {"lcs": 0.6, "rabin_karp": 0.4}
     assert data["limits"]["min_documents"] == 2
     assert data["limits"]["allowed_extensions"] == ["docx", "pdf", "txt"]
 
@@ -64,6 +65,7 @@ def test_analyze_returns_ranked_pairs(client):
     assert (top["doc_a"]["name"], top["doc_b"]["name"]) == ("ali.txt", "sara.txt")
     assert top["suspicious"] and top["matches"]
     assert data["stats"]["pairs"] == 6
+    assert [[m["name"] for m in g["members"]] for g in data["groups"]] == [["ali.txt", "sara.txt"]]
 
 
 def test_analyze_mixed_file_types(client):
@@ -77,12 +79,11 @@ def test_analyze_mixed_file_types(client):
 
 
 def test_analyze_applies_settings(client):
-    data = analyze(client, *BATCH, ngram_size=2, threshold=0.0, top_k=2,
-                   w_lcs=2, w_rabin_karp=1, w_jaccard=1, ranking_method="heap").get_json()
+    data = analyze(client, *BATCH, phrase_length=4, threshold=0.0, top_k=2,
+                   w_lcs=3, w_rabin_karp=1).get_json()
     settings = data["settings"]
-    assert settings["ngram_size"] == 2 and settings["filter_threshold"] == 0.0
-    assert settings["weights"] == {"lcs": 0.5, "rabin_karp": 0.25, "jaccard": 0.25}
-    assert settings["ranking_method"] == "heap"
+    assert settings["phrase_length"] == 4 and settings["filter_threshold"] == 0.0
+    assert settings["weights"] == {"lcs": 0.75, "rabin_karp": 0.25}
     assert len(data["pairs"]) == 2                  # top_k
     assert data["stats"]["filtered"] == 0           # threshold 0 keeps every pair
 
@@ -138,11 +139,11 @@ def test_upload_too_large():
 
 
 @pytest.mark.parametrize("settings, field", [
-    ({"ngram_size": "abc"}, "ngram_size"),
+    ({"phrase_length": "abc"}, "phrase_length"),
+    ({"phrase_length": "25"}, "phrase_length"),
     ({"threshold": "2"}, "filter_threshold"),
-    ({"w_lcs": 0, "w_rabin_karp": 0, "w_jaccard": 0}, "weight"),
+    ({"w_lcs": 0, "w_rabin_karp": 0}, "weight"),
     ({"w_lcs": -1}, "weights"),
-    ({"ranking_method": "bubble"}, "ranking_method"),
     ({"top_k": "-3"}, "top"),
     ({"remove_stopwords": "maybe"}, "remove_stopwords"),
 ])
@@ -155,7 +156,7 @@ def test_invalid_settings(client, settings, field):
 # ---- regressions found in QA ---------------------------------------------------
 
 @pytest.mark.parametrize("settings", [
-    {"w_lcs": "inf"}, {"w_lcs": "1e309"}, {"w_jaccard": "nan"}, {"w_rabin_karp": "-inf"},
+    {"w_lcs": "inf"}, {"w_lcs": "1e309"}, {"w_rabin_karp": "nan"}, {"w_rabin_karp": "-inf"},
     {"threshold": "inf"}, {"suspicious_threshold": "nan"},
 ])
 def test_non_finite_numbers_are_rejected(client, settings):
@@ -182,7 +183,7 @@ def test_json_keeps_field_order(client):
     """Flask 3 ignored JSON_SORT_KEYS, so keys came back alphabetically."""
     pair = analyze(client, *BATCH).get_json()["pairs"][0]
     assert list(pair) == ["rank", "doc_a", "doc_b", "scores", "filtered", "suspicious", "matches"]
-    assert list(pair["scores"]) == ["jaccard", "rabin_karp", "lcs", "final"]
+    assert list(pair["scores"]) == ["rabin_karp", "lcs", "final"]
 
 
 # ---- GET /api/pair ----------------------------------------------------------
@@ -251,9 +252,9 @@ def test_post_pair_matches_the_stored_run_detail(client):
 
 
 def test_post_pair_uses_the_sent_settings(client):
-    weights = {"w_lcs": 0, "w_rabin_karp": 0, "w_jaccard": 1}
+    weights = {"w_lcs": 0, "w_rabin_karp": 1}
     data = post_pair(client, ("a.txt", ORIGINAL), ("b.txt", COPIED), **weights).get_json()
-    assert data["scores"]["final"] == data["scores"]["jaccard"]
+    assert data["scores"]["final"] == data["scores"]["rabin_karp"]
 
 
 @pytest.mark.parametrize("files, message", [

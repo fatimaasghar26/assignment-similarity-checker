@@ -1,40 +1,39 @@
 Benchmark summary
 =================
 
-Settings: n-gram 3, phrase length 5, filter threshold 0.05, suspicious threshold 0.3, 3 runs averaged, budget 5.0 s
+Settings: phrase length 5, weights {'lcs': 0.6, 'rabin_karp': 0.4}, filter threshold 0.02, suspicious threshold 0.3, 3 runs averaged, budget 5.0 s
 
 Runtime over all pairs (seconds; * = estimated from a sample of pairs)
 
- docs   pairs       preprocessing               naive          rabin_karp               ngram                 lcs  pipeline_no_filter     pipeline_filter
-   10      45              0.053               3.750               0.128               0.016               1.786               1.830               0.107 
-   25     300              0.128              22.250*              0.865               0.048              12.771*             12.754*              0.292 
-   50    1225              0.234              99.829*              3.370               0.117              55.976*             56.768*              0.672 
-  100    4950              0.490             357.156*             12.819*              0.302             192.500*            194.473*              1.229 
-  150   11175              0.729             814.456*             28.555*              0.667             482.310*            451.854*              2.089 
-  200   19900              0.906            1351.542*             51.167*              1.021             851.278*           1095.372*              3.453 
+ docs   pairs       preprocessing               naive          rabin_karp                 lcs  pipeline_no_filter     pipeline_filter
+   10      45              0.039               2.120               0.090               1.224               1.164               0.060 
+   25     300              0.061              13.438*              0.547               7.688*              7.213*              0.161 
+   50    1225              0.128              58.315*              2.250              29.987*             31.538*              0.391 
+  100    4950              0.234             216.047*             10.180*            151.852*            150.432*              0.885 
+  150   11175              0.406             509.083*             20.271*            279.375*            305.327*              2.120 
+  200   19900              0.641             905.865*             35.671*            487.780*            470.742*              2.068 
 
 Filter speed-up (pipeline without filter / with filter)
 
-  d= 10: x17  (2 of 45 pairs passed the filter)
-  d= 25: x44  (5 of 300 pairs passed the filter)
-  d= 50: x84  (10 of 1,225 pairs passed the filter)
-  d=100: x158  (20 of 4,950 pairs passed the filter)
-  d=150: x216  (30 of 11,175 pairs passed the filter)
-  d=200: x317  (40 of 19,900 pairs passed the filter)
+  d= 10: x19  (2 of 45 pairs passed the filter)
+  d= 25: x45  (5 of 300 pairs passed the filter)
+  d= 50: x81  (10 of 1,225 pairs passed the filter)
+  d=100: x170  (20 of 4,950 pairs passed the filter)
+  d=150: x144  (30 of 11,175 pairs passed the filter)
+  d=200: x228  (40 of 19,900 pairs passed the filter)
 
 Detection of planted pairs
 
  docs  planted  precision   recall     F1    P@k  filter recall
    10        2       1.00     1.00   1.00   1.00           1.00
    25        5       1.00     0.80   0.89   1.00           1.00
-   50       10       1.00     0.80   0.89   1.00           1.00
-  100       20       1.00     0.85   0.92   1.00           1.00
-  150       30       1.00     0.83   0.91   1.00           1.00
-  200       40       1.00     0.88   0.93   1.00           1.00
+   50       10       1.00     0.90   0.95   1.00           1.00
+  100       20       1.00     0.95   0.97   1.00           1.00
+  150       30       1.00     1.00   1.00   1.00           1.00
+  200       40       1.00     0.95   0.97   1.00           1.00
 
 Log-log slope of time vs length (lengths >= 500; about 1 = linear, about 2 = quadratic)
 
-  naive       1.98
-  rabin_karp  0.98
-  ngram       0.89
-  lcs         2.13
+  naive       2.15
+  rabin_karp  1.12
+  lcs         2.18

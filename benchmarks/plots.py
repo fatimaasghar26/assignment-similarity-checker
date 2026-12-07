@@ -23,11 +23,10 @@ GRID = "#e4e3df"
 CATEGORICAL = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
 MARKERS = ["o", "s", "^", "D", "v", "P"]
 
-METHOD_ORDER = ["naive", "rabin_karp", "ngram", "lcs", "pipeline_no_filter", "pipeline_filter"]
+METHOD_ORDER = ["naive", "rabin_karp", "lcs", "pipeline_no_filter", "pipeline_filter"]
 METHOD_LABELS = {
     "naive": "Naive matching",
     "rabin_karp": "Rabin-Karp",
-    "ngram": "N-gram Jaccard",
     "lcs": "LCS (DP)",
     "pipeline_no_filter": "Pipeline, no filter",
     "pipeline_filter": "Pipeline, with filter",
@@ -133,7 +132,7 @@ def plot_runtime_vs_documents(rows: list[dict], path: str | Path) -> None:
 
 
 def plot_filter_effect(rows: list[dict], path: str | Path) -> None:
-    """Pipeline with vs without the n-gram filter: runtime and speed-up."""
+    """Pipeline with vs without the Rabin-Karp filter: runtime and speed-up."""
     fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4.6))
     for method in ("pipeline_no_filter", "pipeline_filter"):
         _plot_method(left, rows, method, "docs")
@@ -157,7 +156,7 @@ def plot_filter_effect(rows: list[dict], path: str | Path) -> None:
     right.set_xticks(list(positions), [str(d) for d in docs])
     right.set_xlabel("Number of documents d")
     right.set_ylabel("Times faster with the filter")
-    right.set_title("Speed-up from the n-gram filter", pad=24)
+    right.set_title("Speed-up from the Rabin-Karp filter", pad=24)
     kept = ", ".join(f"{with_filter[d]['candidates']}/{with_filter[d]['pairs']:,}" for d in docs[-2:])
     _subtitle(right, f"Pairs that reach LCS (largest batches): {kept}")
     right.grid(axis="x", visible=False)

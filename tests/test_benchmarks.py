@@ -174,6 +174,6 @@ def test_benchmark_script_writes_outputs(tmp_path):
         assert (tmp_path / name).exists(), name
     with open(tmp_path / "runtime_vs_documents.csv", encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
-    assert {r["method"] for r in rows} == {"preprocessing", "naive", "rabin_karp", "ngram", "lcs",
+    assert {r["method"] for r in rows} == {"preprocessing", "naive", "rabin_karp", "lcs",
                                            "pipeline_no_filter", "pipeline_filter"}
     assert all(not math.isnan(float(r["seconds"])) for r in rows)

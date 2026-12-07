@@ -38,20 +38,22 @@ CORS_ORIGIN_PATTERN = r"^(https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?|null)
 # ---- Preprocessing -------------------------------------------------------
 REMOVE_STOPWORDS = True
 
-# ---- Hashing (shared by Rabin-Karp and n-gram fingerprints) --------------
+# ---- Hashing (Rabin-Karp window hashes) ------------------------------------
 # Polynomial rolling hash: h = sum(code_i * BASE^(k-1-i)) mod MOD.
 # MOD is the Mersenne prime 2^61 - 1, which makes collisions very unlikely.
 HASH_BASE = 1_000_003
 HASH_MOD = (1 << 61) - 1
 
 # ---- Algorithm parameters -----------------------------------------------
-NGRAM_SIZE = 3            # words per n-gram for the n-gram filter
-PHRASE_LENGTH = 5         # minimum shared phrase (in words) for Rabin-Karp
-FILTER_THRESHOLD = 0.05   # pairs with n-gram containment below this skip LCS / Rabin-Karp
+PHRASE_LENGTH = 5         # words per Rabin-Karp window (shortest shared phrase)
+# Rabin-Karp is run on every pair first. Pairs whose Rabin-Karp score is below
+# this skip LCS, the O(m * n) dynamic programming step. Tuned on real student
+# answers: 0.02 skips every independent answer and keeps 47 of 55 copies.
+FILTER_THRESHOLD = 0.02
 # Combined score at or above this is flagged. Tuned on real student answers
 # (Clough & Stevenson corpus, 95 answers to 5 questions): independent answers
-# scored at most 0.257, so 0.30 flags no independent pair and still catches
-# 71% of the copied ones (the old 0.50 caught 19%). The ranking order does
+# scored at most 0.265, so 0.30 flags no independent pair and still catches
+# 75% of the copied ones (the old 0.50 caught 19%). The ranking order does
 # not depend on this value; it only decides what is marked "suspicious".
 SUSPICIOUS_THRESHOLD = 0.30
 
@@ -61,21 +63,19 @@ SUSPICIOUS_THRESHOLD = 0.30
 # complete copy.
 CONTAINMENT_MIN_WORDS = 20
 
-# Shared text: word n-grams found in at least COMMON_TEXT_SHARE of the
+# Shared text: phrases (PHRASE_LENGTH-word windows) found in at least COMMON_TEXT_SHARE of the
 # submissions (the assignment question, a course name in every header) are
 # ignored when comparing, once a batch has COMMON_TEXT_MIN_DOCS or more files.
 IGNORE_COMMON_TEXT = True
 COMMON_TEXT_SHARE = 0.8
 COMMON_TEXT_MIN_DOCS = 5
 
-# Weights of the combined score; they must sum to 1.0.
+# Weights of the combined score; they must sum to 1.0. LCS gets more weight
+# because it still sees a copy after words are changed or added.
 WEIGHTS = {
-    "lcs": 0.40,
-    "rabin_karp": 0.35,
-    "jaccard": 0.25,
+    "lcs": 0.60,
+    "rabin_karp": 0.40,
 }
-
-RANKING_METHOD = "merge"  # "merge" (Merge Sort) or "heap" (max-heap)
 
 # LCS traceback needs the full (m+1) x (n+1) table. Above this many cells the
 # detail view falls back to Hirschberg's linear-space algorithm.

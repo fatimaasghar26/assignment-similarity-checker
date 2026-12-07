@@ -13,6 +13,7 @@ from pipeline import (
     prepare_document,
     run_naive,
     run_optimized,
+    screen_score,
 )
 from preprocessing.normalizer import preprocess
 from report import analysis_to_dict, build_segments, pair_detail_to_dict, pair_to_dict
@@ -80,7 +81,7 @@ def test_scores_are_in_range_and_ranked(analysis):
     finals = [p.scores.combined for p in analysis.pairs]
     assert finals == sorted(finals, reverse=True)
     for p in analysis.pairs:
-        for value in (p.scores.jaccard, p.scores.lcs, p.scores.rabin_karp, p.scores.combined):
+        for value in (p.scores.lcs, p.scores.rabin_karp, p.scores.combined):
             assert value is None or 0.0 <= value <= 1.0
 
 
@@ -88,16 +89,30 @@ def test_final_score_uses_the_weights(analysis):
     w = analysis.settings.weights
     top = analysis.pairs[0].scores
     assert top.combined == pytest.approx(
-        w["lcs"] * top.lcs + w["rabin_karp"] * top.rabin_karp + w["jaccard"] * top.jaccard)
+        w["lcs"] * top.lcs + w["rabin_karp"] * top.rabin_karp)
 
 
-def test_filtered_pairs_skip_lcs_and_rabin_karp(analysis):
+def test_filtered_pairs_skip_lcs(analysis):
     filtered = [p for p in analysis.pairs if p.filtered]
     assert filtered, "unrelated documents should be filtered"
     for p in filtered:
-        assert p.scores.jaccard < analysis.settings.filter_threshold
-        assert p.scores.lcs is None and p.scores.rabin_karp is None and p.matches == []
-        assert p.scores.combined == pytest.approx(analysis.settings.weights["jaccard"] * p.scores.jaccard)
+        assert p.scores.rabin_karp < analysis.settings.filter_threshold
+        assert p.scores.lcs is None and p.matches == []
+        assert p.scores.combined == pytest.approx(
+            analysis.settings.weights["rabin_karp"] * p.scores.rabin_karp)
+
+
+def test_screening_score_equals_verified_rabin_karp(docs):
+    # The filter's score (hash lookups only) must equal the verified score.
+    settings = AnalysisSettings(filter_threshold=0.0)
+    for p in run_optimized(docs, settings).pairs:
+        a, b = docs[p.a_id], docs[p.b_id]
+        assert screen_score(a, b, settings) == pytest.approx(p.scores.rabin_karp)
+
+
+def test_copy_groups_are_found(analysis):
+    assert [g.members for g in analysis.groups] == [[0, 1]]
+    assert analysis.stats["groups"] == 1
 
 
 # ---- filter threshold and naive baseline ---------------------------------
@@ -123,7 +138,7 @@ def test_naive_and_optimized_agree_without_filter(docs):
     assert fast.keys() == slow.keys()
     for key in fast:
         f, s = fast[key].scores, slow[key].scores
-        assert (f.jaccard, f.lcs, f.rabin_karp) == pytest.approx((s.jaccard, s.lcs, s.rabin_karp))
+        assert (f.lcs, f.rabin_karp) == pytest.approx((s.lcs, s.rabin_karp))
         assert f.combined == pytest.approx(s.combined)
         assert fast[key].matches == slow[key].matches
 
@@ -135,32 +150,23 @@ def test_naive_and_optimized_rank_the_same_top_pair(docs):
 
 # ---- ranking options -------------------------------------------------------
 
-def test_merge_and_heap_give_the_same_ranking(docs):
-    merge = run_optimized(docs, AnalysisSettings(ranking_method="merge"))
-    heap = run_optimized(docs, AnalysisSettings(ranking_method="heap"))
-    assert [(p.a_id, p.b_id) for p in merge.pairs] == [(p.a_id, p.b_id) for p in heap.pairs]
-
-
-@pytest.mark.parametrize("method", ["merge", "heap"])
-def test_top_returns_only_the_best_pairs(docs, method):
-    result = run_optimized(docs, AnalysisSettings(ranking_method=method, top=2))
+def test_top_returns_only_the_best_pairs(docs):
+    result = run_optimized(docs, AnalysisSettings(top=2))
     assert len(result.pairs) == 2
     assert (result.pairs[0].a_id, result.pairs[0].b_id) == (0, 1)
 
 
-def test_jaccard_only_weights(docs):
-    weights = {"lcs": 0.0, "rabin_karp": 0.0, "jaccard": 1.0}
+def test_rabin_karp_only_weights(docs):
+    weights = {"lcs": 0.0, "rabin_karp": 1.0}
     result = run_optimized(docs, AnalysisSettings(weights=weights))
     for p in result.pairs:
-        assert p.scores.combined == pytest.approx(p.scores.jaccard)
+        assert p.scores.combined == pytest.approx(p.scores.rabin_karp)
 
 
 @pytest.mark.parametrize("change", [
-    {"weights": {"lcs": 0.5, "rabin_karp": 0.5, "jaccard": 0.5}},
+    {"weights": {"lcs": 0.5, "rabin_karp": 0.7}},
     {"filter_threshold": 1.5},
     {"suspicious_threshold": -0.1},
-    {"ranking_method": "bubble"},
-    {"ngram_size": 0},
     {"phrase_length": 0},
     {"top": -1},
 ])
@@ -177,7 +183,10 @@ def test_result_is_json_serializable(analysis):
     top = data["pairs"][0]
     assert top["rank"] == 1
     assert top["doc_a"]["name"] == "ali.txt" and top["doc_b"]["name"] == "sara.txt"
-    assert set(top["scores"]) == {"jaccard", "rabin_karp", "lcs", "final"}
+    assert set(top["scores"]) == {"rabin_karp", "lcs", "final"}
+    assert data["groups"] == [{"group": 1, "members": [{"id": 0, "name": "ali.txt"},
+                                                         {"id": 1, "name": "sara.txt"}],
+                               "size": 2, "links": 1, "max_score": top["scores"]["final"]}]
     assert top["matches"] and set(top["matches"][0]) == {"a", "b", "words"}
 
 

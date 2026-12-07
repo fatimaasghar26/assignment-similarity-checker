@@ -212,3 +212,47 @@ def test_merge_matches_on_real_copy():
                         "binary search halves the range"]
     for s in spans:
         assert a[s.a_start:s.a_end] == b[s.b_start:s.b_end]
+
+
+# ---- Rabin-Karp as the fast filter ------------------------------------------
+
+def _windows(tokens, k):
+    from algorithms.hashing import encode_tokens
+    from algorithms.rabin_karp import document_windows
+    w = document_windows(encode_tokens(tokens), k)
+    return w, set(w)
+
+
+@pytest.mark.parametrize("seed", range(200))
+def test_precomputed_score_equals_verified_score(seed):
+    """rabin_karp_score (hash lookups only) gives the verified Rabin-Karp score."""
+    from algorithms.rabin_karp import rabin_karp_score
+    rng = random.Random(seed)
+    vocab = [f"w{i}" for i in range(rng.randint(2, 8))]
+    a = [rng.choice(vocab) for _ in range(rng.randint(0, 40))]
+    b = [rng.choice(vocab) for _ in range(rng.randint(0, 40))]
+    k = rng.randint(1, 5)
+    min_windows = rng.randint(1, 10)
+    wa, sa = _windows(a, k)
+    wb, sb = _windows(b, k)
+    assert rabin_karp_score(wa, sa, wb, sb, min_windows) == pytest.approx(
+        rabin_karp_similarity(a, b, k, min_windows=min_windows).score)
+
+
+def test_document_shorter_than_k_has_no_windows():
+    from algorithms.rabin_karp import rabin_karp_score
+    wa, sa = _windows(["one", "two"], 3)
+    wb, sb = _windows(["one", "two", "three"], 3)
+    assert wa == [] and rabin_karp_score(wa, sa, wb, sb) == 0.0
+
+
+def test_filter_splits_pairs_by_threshold():
+    from algorithms.rabin_karp import rabin_karp_filter
+    texts = [["a", "b", "c", "d", "e"], ["a", "b", "c", "d", "e"], ["v", "w", "x", "y", "z"]]
+    windows = [_windows(t, 3) for t in texts]
+    result = rabin_karp_filter([w for w, _ in windows], [s for _, s in windows], threshold=0.5)
+    assert [(i, j) for i, j, _ in result.candidates] == [(0, 1)]
+    assert [(i, j) for i, j, _ in result.skipped] == [(0, 2), (1, 2)]
+    assert result.total_pairs == 3
+    with pytest.raises(ValueError):
+        rabin_karp_filter([], [], threshold=1.5)
