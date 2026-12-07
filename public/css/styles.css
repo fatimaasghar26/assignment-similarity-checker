@@ -3,17 +3,18 @@
    ========================================================================= */
 
 :root {
-  --bg: #f5f6fa;
-  --surface: #ffffff;
-  --surface-2: #f0f2f7;
-  --text: #151821;
-  --muted: #5f6675;
-  --border: #e1e4ec;
-  --accent: #4f46e5;
-  --accent-hover: #4338ca;
-  --accent-soft: #eef0ff;
+  /* Palette: mauve #896c6c, pink #e5beb5, cream #eee6ca, pale #f5fae1 */
+  --bg: #f5fae1;
+  --surface: #fffef8;
+  --surface-2: #eee6ca;
+  --text: #2e2222;
+  --muted: #6f5a5a;
+  --border: #e3d6c4;
+  --accent: #7c6060;
+  --accent-hover: #664d4d;
+  --accent-soft: #f4e3de;
   --on-accent: #ffffff;
-  --focus: #4f46e5;
+  --focus: #896c6c;
 
   /* Score colours: high (suspicious) / medium / low */
   --high: #c8281c;
@@ -24,8 +25,8 @@
   --low-soft: #e6f4ea;
 
   /* Weight colours */
-  --c-lcs: #4f46e5;
-  --c-rk: #0ea5b7;
+  --c-lcs: #896c6c;
+  --c-rk: #e5beb5;
 
   /* Matching passage colours (same id = same colour in both documents) */
   --m0: #ffe38a; --m1: #a9e2ff; --m2: #c6efb6; --m3: #ffc8da;
@@ -33,23 +34,23 @@
 
   --radius: 14px;
   --radius-sm: 8px;
-  --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 6px 16px rgba(16, 24, 40, .06);
+  --shadow: 0 1px 2px rgba(60, 40, 40, .06), 0 6px 16px rgba(60, 40, 40, .07);
   --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0f1115;
-    --surface: #171a21;
-    --surface-2: #1f232c;
-    --text: #e8eaef;
-    --muted: #9ba2b1;
-    --border: #2b303b;
-    --accent: #6c63ff;
-    --accent-hover: #8079ff;
-    --accent-soft: #23214a;
-    --on-accent: #ffffff;
-    --focus: #9a94ff;
+    --bg: #1d1717;
+    --surface: #262020;
+    --surface-2: #2f2727;
+    --text: #f5fae1;
+    --muted: #c9b8b3;
+    --border: #3d3333;
+    --accent: #e5beb5;
+    --accent-hover: #eed0c8;
+    --accent-soft: #3e2f2f;
+    --on-accent: #2e2222;
+    --focus: #e5beb5;
 
     --high: #ff7a6e;
     --high-soft: #3b1e1c;
@@ -58,8 +59,8 @@
     --low: #5cc97b;
     --low-soft: #17301f;
 
-    --c-lcs: #8079ff;
-    --c-rk: #33c4d6;
+    --c-lcs: #e5beb5;
+    --c-rk: #eee6ca;
 
     --m0: #6b5400; --m1: #0f5675; --m2: #2c6420; --m3: #7a2846;
     --m4: #47368a; --m5: #7f4512; --m6: #0f6458; --m7: #672c78;
@@ -118,7 +119,7 @@ svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 650; }
 .brand-mark svg { width: 28px; height: 28px; }
 .brand-mark rect { fill: var(--accent); stroke: none; }
-.brand-mark path { stroke: #fff; stroke-width: 2.5; }
+.brand-mark path { stroke: var(--on-accent); stroke-width: 2.5; }
 
 .steps { display: flex; gap: 4px; }
 .step {
