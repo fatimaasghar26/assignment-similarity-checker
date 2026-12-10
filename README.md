@@ -1,7 +1,7 @@
 # Assignment Similarity Checker
 
 Design and Analysis of Algorithms project, COMSATS University Islamabad (Wah Campus), BCS-5B.
-Fatima Asghar (FA24-BCS-091) and Saher Irfan (FA24-BCS-189). Instructor: Dr. Kashif Ayyub.
+Built by Fatima Asghar and Saher Irfan.
 
 A teacher uploads d student submissions (TXT, DOCX, PDF). The system compares all
 d(d−1)/2 pairs, scores each pair, ranks them from most to least suspicious, and
